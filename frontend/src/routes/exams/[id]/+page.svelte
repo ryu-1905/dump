@@ -309,7 +309,7 @@
 									: 'text-text-muted hover:text-text'
 							]}
 						>
-							Question Types ({questionTypes.length + (totalCaseStudyQuestions > 0 ? 1 : 0)})
+							Question Types ({questionTypes.length})
 						</button>
 						<button
 							type="button"
@@ -420,56 +420,36 @@
 								</div>
 							</div>
 						{/each}
-
-						{#if totalCaseStudyQuestions > 0}
-							{@const csShare =
-								exam.totalQuestions > 0
-									? Math.round((totalCaseStudyQuestions / exam.totalQuestions) * 100)
-									: 0}
-							{@const isContinueAnyCs = Boolean(continueCaseStudyQ)}
-							<div
-								class="flex flex-col justify-between gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
-							>
-								<div class="min-w-0">
-									<p class="truncate text-sm font-medium text-text">Case Study Questions</p>
-									{#if headerState.showVi}
-										<p class="mt-0.5 truncate text-xs text-accent/90">
-											Tất cả câu hỏi dạng Case Study ({caseStudies.length} tình huống)
-										</p>
-									{/if}
-									<p class="mt-0.5 text-xs text-text-muted">
-										{totalCaseStudyAnswered}/{totalCaseStudyQuestions} answered · {csShare}% of exam
-									</p>
-								</div>
-
-								<div class="flex shrink-0 items-center gap-2.5">
-									<span
-										class="rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text-muted"
-									>
-										{totalCaseStudyQuestions} questions
-									</span>
-									<!-- eslint-disable svelte/no-navigation-without-resolve -->
-									<a
-										href={`${resolve('/exams/[id]/practice', { id: examId })}${getPracticeQuery({
-											caseStudyId: '__any__',
-											q: continueCaseStudyQ ?? firstCaseStudyStart
-										})}`}
-										class={[
-											'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors',
-											isContinueAnyCs
-												? 'bg-accent text-white hover:bg-accent-hover'
-												: 'border border-border bg-surface text-text hover:bg-surface-hover'
-										]}
-									>
-										{isContinueAnyCs ? 'Continue' : 'Start'}
-									</a>
-									<!-- eslint-enable svelte/no-navigation-without-resolve -->
-								</div>
-							</div>
-						{/if}
 					</div>
 				{:else}
-					<div class="mt-4 divide-y divide-border rounded-lg border border-border bg-bg">
+					{#if totalCaseStudyQuestions > 0}
+						{@const isContinueAnyCs = Boolean(continueCaseStudyQ)}
+						<div class="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+							<span class="text-text-muted">
+								{totalCaseStudyAnswered}/{totalCaseStudyQuestions} answered across {caseStudies.length}
+								case studies
+							</span>
+							<!-- eslint-disable svelte/no-navigation-without-resolve -->
+							<a
+								href={`${resolve('/exams/[id]/practice', { id: examId })}${getPracticeQuery({
+									caseStudyId: '__any__',
+									q: continueCaseStudyQ ?? firstCaseStudyStart
+								})}`}
+								class={[
+									'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+									isContinueAnyCs
+										? 'bg-accent text-white hover:bg-accent-hover'
+										: 'border border-border bg-bg text-text hover:bg-surface-hover'
+								]}
+							>
+								{isContinueAnyCs
+									? `Continue All Case Studies (#${continueCaseStudyQ})`
+									: `Practice All (${totalCaseStudyQuestions})`}
+							</a>
+							<!-- eslint-enable svelte/no-navigation-without-resolve -->
+						</div>
+					{/if}
+					<div class="mt-3 divide-y divide-border rounded-lg border border-border bg-bg">
 						{#if caseStudies.length === 0}
 							<p class="px-4 py-6 text-center text-xs text-text-muted">
 								No case studies found in this exam.

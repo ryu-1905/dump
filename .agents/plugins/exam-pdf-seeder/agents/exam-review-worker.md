@@ -32,8 +32,8 @@ You are a **Phase 5 Independent Reviewer**. You operate with a fresh context and
 4. **Vietnamese Translation Completeness & Accuracy (`docs/database-schema.md`)**:
    - Verify every `_vi` / `Vi` field (`description_vi`, `name_vi`, `title_vi`, `sections[].titleVi/contentVi`, `prompt_vi`, `explanation_vi`, `keywords_vi`, and nested `spec` `textVi`/`labelVi`) is populated (never `null` or empty).
    - Confirm translations match English meaning accurately (do not invert Yes/No, conditions, or technical UI labels) and preserve every `[[img:<id>]]` token.
-5. **Case Study & Images**:
-   - Confirm `case_study_id` is in the locked list (or `null`) and `[[img:<id>]]` placeholders match `images[]`.
+5. **Case Study, Topic & Images**:
+   - Confirm `case_study_id` and `topic_id` match the locked canonical registry (never introduce synonym/duplicate IDs such as `wms` vs `whs`, `mrp` vs `mp`, or `coho-vineyard` vs `coho-vineyard-winery`; normalize to the canonical ID with `PASS_WITH_FIXES` if needed), and verify `[[img:<id>]]` placeholders match `images[]`.
    - If a question attaches raw interactive option, Answer Area, or marked-solution screenshots into `images[]`, remove them from `images[]` and strip the redundant `[[img:<id>]]` placeholder (`PASS_WITH_FIXES`).
 6. **Source-PDF Defects**:
    - Cross-check `Answer:` / screenshot vs `Explanation:` for contradictions, invalid option letters, missing answers, or mismatched screenshots.
