@@ -83,6 +83,34 @@ pub enum QuestionType {
     Simulation,
 }
 
+impl QuestionType {
+    /// Parses an optional `question_type` query parameter.
+    pub fn parse(raw: Option<&str>) -> Result<Option<Self>, AppError> {
+        match raw.map(str::trim).filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            Some("single_choice") => Ok(Some(Self::SingleChoice)),
+            Some("multiple_choice") => Ok(Some(Self::MultipleChoice)),
+            Some("hotspot") => Ok(Some(Self::Hotspot)),
+            Some("drag_drop") => Ok(Some(Self::DragDrop)),
+            Some("simulation") => Ok(Some(Self::Simulation)),
+            Some(other) => Err(AppError::BadRequest(format!(
+                "invalid question_type '{other}', expected one of: single_choice, multiple_choice, hotspot, drag_drop, simulation"
+            ))),
+        }
+    }
+
+    /// Returns the snake_case database/API string for this question type.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SingleChoice => "single_choice",
+            Self::MultipleChoice => "multiple_choice",
+            Self::Hotspot => "hotspot",
+            Self::DragDrop => "drag_drop",
+            Self::Simulation => "simulation",
+        }
+    }
+}
+
 /// Polymorphic answer value stored in `questions.answer_key` and `client_answers.submitted_answer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -192,6 +220,35 @@ pub struct ExamTopic {
     pub continue_question_index: Option<i32>,
 }
 
+/// Question-type breakdown and progress inside `ExamDetail`.
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ExamQuestionTypeSummary {
+    pub question_type: QuestionType,
+    pub question_count: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answered_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_question_index: Option<i32>,
+    pub continue_question_index: Option<i32>,
+}
+
+/// Case-study breakdown and progress inside `ExamDetail`.
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ExamCaseStudySummary {
+    pub id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_vi: Option<String>,
+    pub question_count: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answered_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_question_index: Option<i32>,
+    pub continue_question_index: Option<i32>,
+}
+
 /// Full exam overview returned by `GET /api/exams/:id`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -202,6 +259,8 @@ pub struct ExamDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description_vi: Option<String>,
     pub topics: Vec<ExamTopic>,
+    pub question_types: Vec<ExamQuestionTypeSummary>,
+    pub case_studies: Vec<ExamCaseStudySummary>,
 }
 
 /// Query parameters accepted by `GET /api/exams/{id}/questions`.
@@ -210,6 +269,7 @@ pub struct ExamQuestionQuery {
     pub q: Option<i32>,
     pub topic: Option<String>,
     pub case_study: Option<String>,
+    pub question_type: Option<String>,
     pub filter: Option<String>,
 }
 

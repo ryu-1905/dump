@@ -7,11 +7,12 @@ use crate::{
     error::AppError,
     models::exam::{
         AnswerValue, CaseStudy, CaseStudySection, ChoiceSpec, ClientInfoResponse,
-        DeleteQuestionNoteResponse, DragDropSpec, ExamAnswerRecord, ExamDetail, ExamQuestion,
-        ExamQuestionPayload, ExamSummary, ExamTopic, FlagQuestionRequest, FlagQuestionResponse,
-        HotspotSpec, NormalizedExamListParams, PaginatedExamsResponse, QuestionFilter,
-        QuestionImage, QuestionNavItem, QuestionNavStatus, QuestionNote, QuestionType,
-        ResetExamResponse, ResetQuestionResponse, SubmitAnswerRequest, VoteNoteResponse,
+        DeleteQuestionNoteResponse, DragDropSpec, ExamAnswerRecord, ExamCaseStudySummary,
+        ExamDetail, ExamQuestion, ExamQuestionPayload, ExamQuestionTypeSummary, ExamSummary,
+        ExamTopic, FlagQuestionRequest, FlagQuestionResponse, HotspotSpec,
+        NormalizedExamListParams, PaginatedExamsResponse, QuestionFilter, QuestionImage,
+        QuestionNavItem, QuestionNavStatus, QuestionNote, QuestionType, ResetExamResponse,
+        ResetQuestionResponse, SubmitAnswerRequest, VoteNoteResponse,
     },
 };
 
@@ -190,6 +191,63 @@ GROUP BY t.exam_id, t.id, t.name, t.name_vi, t.sort_order
 ORDER BY t.sort_order ASC, t.id ASC
 "#;
 
+const GET_EXAM_QUESTION_TYPES_SQL: &str = r#"
+SELECT
+    q.question_type,
+    COUNT(q.id)::bigint AS question_count,
+    COUNT(ca.question_id)::bigint AS answered_count,
+    MIN(q.question_index) AS start_question_index,
+    CASE
+        WHEN $3::integer IS NOT NULL
+             AND COALESCE(BOOL_OR(q.question_index = $3::integer), FALSE)
+        THEN $3::integer
+        ELSE NULL
+    END AS continue_question_index
+FROM questions q
+LEFT JOIN client_answers ca
+    ON ca.question_id = q.id
+   AND $2::text IS NOT NULL
+   AND ca.client_id = $2::text
+WHERE q.exam_id = $1
+GROUP BY q.question_type
+HAVING COUNT(q.id) > 0
+ORDER BY CASE q.question_type
+    WHEN 'single_choice' THEN 1
+    WHEN 'multiple_choice' THEN 2
+    WHEN 'hotspot' THEN 3
+    WHEN 'drag_drop' THEN 4
+    WHEN 'simulation' THEN 5
+END ASC
+"#;
+
+const GET_EXAM_CASE_STUDIES_SQL: &str = r#"
+SELECT
+    cs.id,
+    cs.title,
+    cs.title_vi,
+    COUNT(q.id)::bigint AS question_count,
+    COUNT(ca.question_id)::bigint AS answered_count,
+    MIN(q.question_index) AS start_question_index,
+    CASE
+        WHEN $3::integer IS NOT NULL
+             AND COALESCE(BOOL_OR(q.question_index = $3::integer), FALSE)
+        THEN $3::integer
+        ELSE NULL
+    END AS continue_question_index
+FROM case_studies cs
+INNER JOIN questions q
+    ON q.exam_id = cs.exam_id
+   AND q.case_study_id = cs.id
+LEFT JOIN client_answers ca
+    ON ca.question_id = q.id
+   AND $2::text IS NOT NULL
+   AND ca.client_id = $2::text
+WHERE cs.exam_id = $1
+GROUP BY cs.exam_id, cs.id, cs.title, cs.title_vi
+HAVING COUNT(q.id) > 0
+ORDER BY MIN(q.question_index) ASC, cs.id ASC
+"#;
+
 #[derive(Debug, FromRow)]
 struct ExamHeaderRow {
     id: String,
@@ -224,6 +282,20 @@ pub async fn get_exam_overview(
         .fetch_all(pool)
         .await?;
 
+    let question_types: Vec<ExamQuestionTypeSummary> = sqlx::query_as(GET_EXAM_QUESTION_TYPES_SQL)
+        .bind(exam_id)
+        .bind(client_id)
+        .bind(header.last_question_index)
+        .fetch_all(pool)
+        .await?;
+
+    let case_studies: Vec<ExamCaseStudySummary> = sqlx::query_as(GET_EXAM_CASE_STUDIES_SQL)
+        .bind(exam_id)
+        .bind(client_id)
+        .bind(header.last_question_index)
+        .fetch_all(pool)
+        .await?;
+
     Ok(ExamDetail {
         summary: ExamSummary {
             id: header.id,
@@ -238,6 +310,8 @@ pub async fn get_exam_overview(
         description: header.description,
         description_vi: header.description_vi,
         topics,
+        question_types,
+        case_studies,
     })
 }
 
@@ -245,6 +319,8 @@ const GET_SCOPED_QUESTIONS_SQL: &str = r#"
 SELECT
     q.id,
     q.topic_id,
+    q.case_study_id,
+    q.question_type,
     q.question_index,
     ca.submitted_answer,
     ca.earned_points,
@@ -262,12 +338,17 @@ LEFT JOIN client_question_flags cf
    AND cf.client_id = $2::text
 WHERE q.exam_id = $1
   AND ($3::text IS NULL OR q.topic_id = $3::text)
-  AND ($4::text IS NULL OR q.case_study_id = $4::text)
+  AND (
+      $4::text IS NULL
+      OR ($4::text = '__any__' AND q.case_study_id IS NOT NULL)
+      OR q.case_study_id = $4::text
+  )
   AND (
       $5::text = 'all'
       OR ($5::text = 'wrong' AND ca.is_correct = FALSE)
       OR ($5::text = 'flagged' AND cf.question_id IS NOT NULL)
   )
+  AND ($6::text IS NULL OR q.question_type::text = $6::text)
 ORDER BY q.question_index ASC
 "#;
 
@@ -323,6 +404,8 @@ ON CONFLICT (client_id, exam_id) DO UPDATE SET
 struct ScopedQuestionRow {
     id: String,
     topic_id: String,
+    case_study_id: Option<String>,
+    question_type: QuestionType,
     question_index: i32,
     submitted_answer: Option<Json<AnswerValue>>,
     earned_points: Option<i16>,
@@ -359,13 +442,14 @@ struct CaseStudyRow {
     images: Json<Vec<QuestionImage>>,
 }
 
-/// Loads one practice question (optionally scoped to topic/case_study/filter) and records `last_question_index`.
+/// Loads one practice question (optionally scoped to topic/case_study/question_type/filter) and records `last_question_index`.
 pub async fn get_exam_question(
     pool: &PgPool,
     exam_id: &str,
     client_id: Option<&str>,
     topic_id: Option<&str>,
     case_study_id: Option<&str>,
+    question_type: Option<QuestionType>,
     filter: QuestionFilter,
     requested_q: Option<i32>,
 ) -> Result<ExamQuestionPayload, AppError> {
@@ -377,6 +461,7 @@ pub async fn get_exam_question(
         .bind(topic_id)
         .bind(case_study_id)
         .bind(filter.as_str())
+        .bind(question_type.map(QuestionType::as_str))
         .fetch_all(pool)
         .await?;
 
@@ -390,6 +475,7 @@ pub async fn get_exam_question(
         scoped.iter().position(|row| row.question_index == q).unwrap_or(0)
     } else if topic_id.is_none()
         && case_study_id.is_none()
+        && question_type.is_none()
         && filter == QuestionFilter::All
         && let Some(last_q) = exam.summary.last_question_index
     {
@@ -417,6 +503,20 @@ pub async fn get_exam_question(
         exam.summary.last_question_index = Some(current_index);
         for topic in &mut exam.topics {
             topic.continue_question_index = if topic.id == selected.topic_id {
+                Some(current_index)
+            } else {
+                None
+            };
+        }
+        for qt in &mut exam.question_types {
+            qt.continue_question_index = if qt.question_type == selected.question_type {
+                Some(current_index)
+            } else {
+                None
+            };
+        }
+        for cs in &mut exam.case_studies {
+            cs.continue_question_index = if selected.case_study_id.as_deref() == Some(cs.id.as_str()) {
                 Some(current_index)
             } else {
                 None
@@ -621,14 +721,9 @@ pub(crate) fn grade_answer(
             }
 
             let required_count = choice_spec.required_count.unwrap_or(expected.len());
-            if normalized.is_empty() {
-                return Err(AppError::BadRequest(
-                    "at least one option must be selected".to_string(),
-                ));
-            }
-            if normalized.len() > required_count {
+            if normalized.len() != required_count {
                 return Err(AppError::BadRequest(format!(
-                    "multiple-choice question allows at most {required_count} selected options"
+                    "multiple-choice question requires exactly {required_count} selected options"
                 )));
             }
 
@@ -1627,6 +1722,37 @@ mod tests {
         )
         .expect("full credit");
         assert_eq!((pts, ok), (2, true));
+    }
+
+    #[test]
+    fn rejects_multiple_choice_wrong_selection_count() {
+        let spec = json!({
+            "options": [
+                { "id": "a", "label": "A", "text": "A" },
+                { "id": "b", "label": "B", "text": "B" },
+                { "id": "c", "label": "C", "text": "C" },
+                { "id": "d", "label": "D", "text": "D" }
+            ],
+            "requiredCount": 2
+        });
+        let key = AnswerValue::Choice(vec!["b".to_string(), "d".to_string()]);
+
+        for submitted in [
+            vec![],
+            vec!["b".to_string()],
+            vec!["a".to_string(), "b".to_string(), "d".to_string()],
+        ] {
+            let err = grade_answer(
+                "q2",
+                QuestionType::MultipleChoice,
+                &spec,
+                Some(&key),
+                2,
+                &AnswerValue::Choice(submitted),
+            )
+            .expect_err("wrong selection count must fail");
+            assert!(matches!(err, AppError::BadRequest(_)));
+        }
     }
 
     #[test]

@@ -25,6 +25,7 @@ import type {
 	PaginatedExamsResponse,
 	QuestionFilter,
 	QuestionNote,
+	QuestionType,
 	ResetExamResponse,
 	ResetQuestionResponse,
 	SubmitAnswerRequest,
@@ -64,6 +65,7 @@ export async function getExamQuestion(
 	options: {
 		topicId?: string | null;
 		caseStudyId?: string | null;
+		questionType?: QuestionType | null;
 		filter?: QuestionFilter | null;
 		q?: number | null;
 	} = {}
@@ -77,6 +79,7 @@ export async function getExamQuestion(
 	const qs = new URLSearchParams();
 	if (options.topicId) qs.set('topic', options.topicId);
 	if (options.caseStudyId) qs.set('case_study', options.caseStudyId);
+	if (options.questionType) qs.set('question_type', options.questionType);
 	if (options.filter && options.filter !== 'all') qs.set('filter', options.filter);
 	if (options.q !== undefined && options.q !== null) qs.set('q', String(options.q));
 	const query = qs.toString();

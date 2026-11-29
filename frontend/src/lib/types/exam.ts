@@ -144,10 +144,30 @@ export interface ExamTopic {
 	continueQuestionIndex?: number | null;
 }
 
+export interface ExamQuestionTypeSummary {
+	questionType: QuestionType;
+	questionCount: number;
+	answeredCount?: number;
+	startQuestionIndex?: number;
+	continueQuestionIndex?: number | null;
+}
+
+export interface ExamCaseStudySummary {
+	id: string;
+	title: string;
+	titleVi?: string;
+	questionCount: number;
+	answeredCount?: number;
+	startQuestionIndex?: number;
+	continueQuestionIndex?: number | null;
+}
+
 export interface ExamDetail extends ExamSummary {
 	description: string;
 	descriptionVi?: string;
 	topics: ExamTopic[];
+	questionTypes?: ExamQuestionTypeSummary[];
+	caseStudies?: ExamCaseStudySummary[];
 }
 
 export type QuestionNavStatus = 'unanswered' | 'correct' | 'incorrect';
