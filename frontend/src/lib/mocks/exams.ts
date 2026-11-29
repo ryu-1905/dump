@@ -6,6 +6,7 @@ import {
 	type ExamListParams,
 	type ExamQuestion,
 	type ExamQuestionPayload,
+	type ExamQuestionTypeSummary,
 	type ExamSummary,
 	type ExamTopic,
 	type FlagQuestionRequest,
@@ -15,6 +16,7 @@ import {
 	type QuestionNavItem,
 	type QuestionNavStatus,
 	type QuestionNote,
+	type QuestionType,
 	type ResetExamResponse,
 	type ResetQuestionResponse,
 	type SubmitAnswerRequest,
@@ -627,7 +629,26 @@ export function mockGetExamOverview(examId: string): Promise<ExamDetail> {
 			examId === 'mb-330'
 				? 'Bộ câu hỏi luyện tập về quản lý thông tin sản phẩm, kiểm soát tồn kho, mua hàng, bán hàng và quản lý kho trong Dynamics 365 Supply Chain Management.'
 				: `Bộ câu hỏi luyện tập tổng hợp cho ${summary.code} (${summary.title}), phân chia theo các nhóm chủ đề của kỳ thi.`,
-		topics
+		topics,
+		questionTypes: (
+			['single_choice', 'multiple_choice', 'hotspot', 'drag_drop', 'simulation'] as QuestionType[]
+		)
+			.map((qt): ExamQuestionTypeSummary | null => {
+				const matching = questions.filter((q) => q.questionType === qt);
+				if (matching.length === 0) return null;
+				return {
+					questionType: qt,
+					questionCount: matching.length,
+					answeredCount: matching.filter((q) => Boolean(answers[q.id])).length,
+					startQuestionIndex: matching[0]?.index ?? 1,
+					continueQuestionIndex:
+						continueQuestion && continueQuestion.questionType === qt
+							? continueQuestion.index
+							: null
+				};
+			})
+			.filter((x): x is ExamQuestionTypeSummary => x !== null),
+		caseStudies: []
 	});
 }
 
@@ -636,6 +657,7 @@ export function mockGetExamQuestion(
 	options: {
 		topicId?: string | null;
 		caseStudyId?: string | null;
+		questionType?: QuestionType | null;
 		filter?: QuestionFilter | null;
 		q?: number | null;
 	} = {}
@@ -652,19 +674,24 @@ export function mockGetExamQuestion(
 	const allQuestions = buildMockQuestions(summary, topics);
 	const answers = existing?.answers ?? buildSeededAnswers(baseExam, allQuestions);
 
-	const scopedQuestions = options.topicId
-		? allQuestions.filter((item) => item.topicId === options.topicId)
-		: allQuestions;
+	const scopedQuestions = allQuestions.filter((item) => {
+		if (options.topicId && item.topicId !== options.topicId) return false;
+		if (options.questionType && item.questionType !== options.questionType) return false;
+		if (options.caseStudyId === '__any__' && !item.caseStudyId) return false;
+		if (options.caseStudyId && options.caseStudyId !== '__any__' && item.caseStudyId !== options.caseStudyId)
+			return false;
+		return true;
+	});
 
 	if (scopedQuestions.length === 0) {
-		return Promise.reject(new Error(`No questions found for topic "${options.topicId}"`));
+		return Promise.reject(new Error(`No questions found for current filter`));
 	}
 
 	let scopePos = 0;
 	if (options.q && Number.isInteger(options.q)) {
 		const found = scopedQuestions.findIndex((item) => item.index === options.q);
 		if (found >= 0) scopePos = found;
-	} else if (!options.topicId && summary.lastQuestionIndex) {
+	} else if (!options.topicId && !options.questionType && !options.caseStudyId && summary.lastQuestionIndex) {
 		const found = scopedQuestions.findIndex((item) => item.index === summary.lastQuestionIndex);
 		if (found >= 0) scopePos = found;
 	}

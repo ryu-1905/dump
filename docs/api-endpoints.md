@@ -98,11 +98,31 @@ Returns full metadata and per-topic progress for a single exam without loading t
       "startQuestionIndex": 31,
       "continueQuestionIndex": 43
     }
+  ],
+  "questionTypes": [
+    {
+      "questionType": "single_choice",
+      "questionCount": 193,
+      "answeredCount": 10,
+      "startQuestionIndex": 2,
+      "continueQuestionIndex": null
+    }
+  ],
+  "caseStudies": [
+    {
+      "id": "trey-research",
+      "title": "Trey Research",
+      "titleVi": "Trey Research",
+      "questionCount": 12,
+      "answeredCount": 0,
+      "startQuestionIndex": 101,
+      "continueQuestionIndex": null
+    }
   ]
 }
 ```
 
-> **Note on `continueQuestionIndex`:** Only the single topic containing `lastQuestionIndex` should return a non-null `continueQuestionIndex` (equal to `lastQuestionIndex`); all other topics return `null`.
+> **Note on `continueQuestionIndex`:** Only the single topic / question type / case study containing `lastQuestionIndex` returns a non-null `continueQuestionIndex` (equal to `lastQuestionIndex`); all others return `null`.
 
 ---
 
@@ -119,7 +139,8 @@ Loads one question by its actual exam question number (`q`), optionally scoped t
 | :--- | :--- | :--- | :--- |
 | `q` | integer | `lastQuestionIndex` or first question in scope | Actual 1-based exam question number (`question.index`, e.g. `31`–`65` for topic `inv`). |
 | `topic` | string | omitted | Optional `topicId` to filter the navigator and Next/Previous scope to one topic. |
-| `case_study` | string | omitted | Optional `caseStudyId` to filter the navigator and Next/Previous scope to one Case Study. |
+| `case_study` | string | omitted | Optional `caseStudyId` to filter to one Case Study, or `__any__` to filter to all questions belonging to any Case Study. |
+| `question_type` | string | omitted | Optional `questionType` filter (`single_choice`, `multiple_choice`, `hotspot`, `drag_drop`, `simulation`). |
 | `filter` | string | omitted (`all`) | Optional scope filter: `all`, `wrong` (previously answered incorrectly), or `flagged` (marked for review). |
 
 - **Side Effect:** Updates `last_question_index = question.index` in PostgreSQL for `(client_id, exam_id)`.
@@ -208,6 +229,8 @@ Loads one question by its actual exam question number (`q`), optionally scoped t
 ### 4. Submit Answer
 
 Evaluates the submitted answer (choice array or slot/target map) with partial credit, persists the answer and `lastQuestionIndex` for `(client_id, exam_id)`, and returns the graded result.
+
+- **Validation:** Enforces exact selection counts per question type — `single_choice` requires exactly `1` option, `multiple_choice` requires exactly `spec.requiredCount` (or `answerKey.length`) options, `hotspot` requires all slots, and `drag_drop` requires all targets. Violations return `400 Bad Request`.
 
 - **Method & Path:** `POST /api/exams/:id/answers`
 - **Path Parameters:**

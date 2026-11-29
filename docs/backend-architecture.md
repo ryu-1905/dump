@@ -67,7 +67,7 @@ flowchart LR
 - **Thin Routes (`routes/exams.rs`):** Parse `X-Client-Id` (`3–64` chars `[a-zA-Z0-9_-]`; malformed values return `400 Bad Request`), validate query/body bounds, and delegate to `exam_repo`. Includes client ID lifecycle endpoints (`/clients/register`, `/clients/ensure`, `/clients/id`, `/clients/sync`) and Mark-for-review flag endpoints (`PUT/DELETE /exams/{id}/flags`).
 - **Static SQL (`repositories/exam_repo.rs`):** All SQL statements are `&'static str` constants (or `concat!`-built `&'static str`) to satisfy `sqlx 0.9` `SqlSafeStr` checks without dynamic string interpolation.
 - **Transactional Answer Grading (`submit_exam_answer`):**
-  - Validates `questionIndex`, `spec`, and `questionType` rules across all 5 types (`single_choice`, `multiple_choice`, `hotspot`, `drag_drop`, rejecting `simulation` submissions with `400`).
+  - Validates `questionIndex`, `spec`, and `questionType` rules across all 5 types (`single_choice` requiring 1 option, `multiple_choice` requiring exact `spec.requiredCount` / `answer_key.len()` options, `hotspot`, `drag_drop`, and rejecting `simulation` submissions with `400`).
   - Evaluates partial credit (`earned_points` / `max_points`) and `is_correct` in Rust (`grade_answer`).
   - When `X-Client-Id` is present, upserts `client_answers` and `client_exam_progress.last_question_index` atomically inside a PostgreSQL transaction.
 

@@ -17,5 +17,8 @@
   "sveltekit": "^3.2.0",
   "adapter-node": "^6.0.6",
   "tailwindcss": "^4.3.5",
-  "marked": "^18.3.0"
+  "marked": "^18.3.0",
+  "python": "3.14.7",
+  "pymupdf": "2.2",
+  "pillow": "12.3.0"
 }

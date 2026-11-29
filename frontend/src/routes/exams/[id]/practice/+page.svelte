@@ -34,6 +34,19 @@
 	let examId = $derived(page.params.id ?? '');
 	let topicIdParam = $derived(page.url.searchParams.get('topic'));
 	let caseStudyParam = $derived(page.url.searchParams.get('case_study'));
+	let questionTypeParam = $derived.by<QuestionType | null>(() => {
+		const raw = page.url.searchParams.get('question_type');
+		if (
+			raw === 'single_choice' ||
+			raw === 'multiple_choice' ||
+			raw === 'hotspot' ||
+			raw === 'drag_drop' ||
+			raw === 'simulation'
+		) {
+			return raw;
+		}
+		return null;
+	});
 	let filterParam = $derived.by<QuestionFilter>(() => {
 		const raw = page.url.searchParams.get('filter');
 		return raw === 'wrong' || raw === 'flagged' ? raw : 'all';
@@ -63,7 +76,34 @@
 	let resettingExam = $state(false);
 	let flagging = $state(false);
 	let showNavigator = $state(false);
+	let navSearch = $state('');
 	let error = $state<string | null>(null);
+
+	let navSearchTrimmed = $derived(navSearch.trim());
+	let navSearchNumber = $derived.by(() => {
+		if (!navSearchTrimmed) return null;
+		const parsed = Number(navSearchTrimmed);
+		return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
+	});
+	let filteredNavItems = $derived.by(() => {
+		if (!navSearchTrimmed) return navItems;
+		const exact = navItems.filter((item) => String(item.index) === navSearchTrimmed);
+		const partial = navItems.filter(
+			(item) =>
+				String(item.index) !== navSearchTrimmed &&
+				String(item.index).includes(navSearchTrimmed)
+		);
+		return [...exact, ...partial];
+	});
+	let canOpenSearchInAll = $derived(
+		Boolean(
+			exam &&
+				navSearchNumber !== null &&
+				navSearchNumber >= 1 &&
+				navSearchNumber <= exam.totalQuestions &&
+				!navItems.some((item) => item.index === navSearchNumber)
+		)
+	);
 
 	let activeTopic = $derived(
 		topicIdParam ? (exam?.topics.find((t) => t.id === topicIdParam) ?? null) : null
@@ -166,6 +206,7 @@
 		id: string,
 		topicId: string | null,
 		caseStudyId: string | null,
+		questionType: QuestionType | null,
 		filter: QuestionFilter,
 		q: number | null
 	) {
@@ -174,7 +215,13 @@
 		error = null;
 
 		try {
-			const payload = await getExamQuestion(id, { topicId, caseStudyId, filter, q });
+			const payload = await getExamQuestion(id, {
+				topicId,
+				caseStudyId,
+				questionType,
+				filter,
+				q
+			});
 			if (token !== requestToken) return;
 
 			exam = payload.exam;
@@ -207,9 +254,43 @@
 		const parts: string[] = [];
 		if (topicIdParam) parts.push(`topic=${encodeURIComponent(topicIdParam)}`);
 		if (caseStudyParam) parts.push(`case_study=${encodeURIComponent(caseStudyParam)}`);
+		if (questionTypeParam) parts.push(`question_type=${encodeURIComponent(questionTypeParam)}`);
 		if (nextFilter !== 'all') parts.push(`filter=${encodeURIComponent(nextFilter)}`);
 		if (nextIndex !== null) parts.push(`q=${encodeURIComponent(String(nextIndex))}`);
 		return parts.length > 0 ? `${base}?${parts.join('&')}` : base;
+	}
+
+	function closeNavigator() {
+		showNavigator = false;
+		navSearch = '';
+	}
+
+	async function openQuestionInAll(targetIndex: number) {
+		closeNavigator();
+		const base = resolve('/exams/[id]/practice', { id: examId });
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		await goto(`${base}?q=${encodeURIComponent(String(targetIndex))}`);
+	}
+
+	async function handleNavSearchSubmit(event: SubmitEvent) {
+		event.preventDefault();
+		if (navSearchNumber !== null) {
+			const exactItem = navItems.find((item) => item.index === navSearchNumber);
+			if (exactItem) {
+				closeNavigator();
+				await goToQuestion(exactItem.index);
+				return;
+			}
+			if (canOpenSearchInAll) {
+				await openQuestionInAll(navSearchNumber);
+				return;
+			}
+		}
+		if (filteredNavItems.length === 1) {
+			const target = filteredNavItems[0].index;
+			closeNavigator();
+			await goToQuestion(target);
+		}
 	}
 
 	async function goToQuestion(nextIndex: number | null) {
@@ -354,7 +435,7 @@
 			mappingAnswer = {};
 			// eslint-disable-next-line svelte/no-navigation-without-resolve
 			await goto(buildPracticeUrl(1, 'all'));
-			await loadQuestion(examId, topicIdParam, caseStudyParam, 'all', 1);
+			await loadQuestion(examId, topicIdParam, caseStudyParam, questionTypeParam, 'all', 1);
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Failed to reset exam';
 		} finally {
@@ -364,7 +445,14 @@
 
 	$effect(() => {
 		if (examId) {
-			void loadQuestion(examId, topicIdParam, caseStudyParam, filterParam, questionParam);
+			void loadQuestion(
+				examId,
+				topicIdParam,
+				caseStudyParam,
+				questionTypeParam,
+				filterParam,
+				questionParam
+			);
 		}
 	});
 
@@ -375,7 +463,7 @@
 
 <svelte:window
 	onkeydown={(e: KeyboardEvent) => {
-		if (e.key === 'Escape' && showNavigator) showNavigator = false;
+		if (e.key === 'Escape' && showNavigator) closeNavigator();
 	}}
 />
 
@@ -450,13 +538,27 @@
 			</a>
 		</div>
 	{:else if exam && currentQuestion}
-		{#if activeTopic || caseStudyParam}
+		{#if activeTopic || caseStudyParam || questionTypeParam}
 			<div class="flex flex-wrap items-center gap-2">
 				{#if activeTopic}
 					<span
 						class="inline-flex rounded-full border border-accent/30 bg-accent/15 px-3 py-1 text-xs font-medium text-accent"
 					>
 						{headerState.showVi && activeTopic.nameVi ? activeTopic.nameVi : activeTopic.name}
+					</span>
+				{/if}
+				{#if questionTypeParam}
+					<span
+						class="inline-flex rounded-full border border-accent/30 bg-accent/15 px-3 py-1 text-xs font-medium text-accent"
+					>
+						Type: {questionTypeLabel(questionTypeParam)}
+					</span>
+				{/if}
+				{#if caseStudyParam === '__any__'}
+					<span
+						class="inline-flex rounded-full border border-accent/30 bg-accent/15 px-3 py-1 text-xs font-medium text-accent"
+					>
+						All Case Studies
 					</span>
 				{/if}
 				{#if currentCaseStudy}
@@ -765,7 +867,7 @@
 		{#if showNavigator}
 			<div
 				role="presentation"
-				onclick={() => (showNavigator = false)}
+				onclick={closeNavigator}
 				class="fixed inset-0 z-40 bg-black/50"
 			></div>
 			<aside
@@ -778,13 +880,34 @@
 					</h2>
 					<button
 						type="button"
-						onclick={() => (showNavigator = false)}
+						onclick={closeNavigator}
 						class="rounded-md border border-border bg-bg px-2 py-1 text-xs text-text-muted hover:text-text"
 						aria-label="Close navigator"
 					>
 						✕
 					</button>
 				</div>
+
+				<form onsubmit={handleNavSearchSubmit} class="relative">
+					<input
+						type="text"
+						inputmode="numeric"
+						bind:value={navSearch}
+						placeholder="Find # (e.g. 15)..."
+						aria-label="Search question number"
+						class="w-full rounded-lg border border-border bg-bg py-1.5 pr-7 pl-2.5 text-xs text-text placeholder:text-text-muted focus:border-accent focus:outline-none"
+					/>
+					{#if navSearch}
+						<button
+							type="button"
+							onclick={() => (navSearch = '')}
+							aria-label="Clear question search"
+							class="absolute top-1/2 right-2 -translate-y-1/2 text-[11px] text-text-muted hover:text-text"
+						>
+							✕
+						</button>
+					{/if}
+				</form>
 
 				<div class="grid grid-cols-3 gap-1 rounded-lg border border-border bg-bg p-1 text-[11px]">
 					<button
@@ -821,36 +944,54 @@
 					</button>
 				</div>
 
-				<div class="grid flex-1 grid-cols-5 content-start gap-1.5 overflow-y-auto pr-1">
-					{#each navItems as item (item.index)}
-						{@const isCurrent = item.index === currentIndex}
-						<button
-							type="button"
-							onclick={() => {
-								showNavigator = false;
-								void goToQuestion(item.index);
-							}}
-							class={[
-								'relative flex h-9 items-center justify-center rounded-md border text-xs font-medium transition-colors',
-								isCurrent
-									? 'border-accent bg-accent text-white'
-									: item.status === 'correct'
-										? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-										: item.status === 'incorrect'
-											? 'border-red-500/40 bg-red-500/15 text-red-300'
-											: 'border-border bg-bg text-text-muted hover:bg-surface-hover hover:text-text'
-							]}
-						>
-							{item.index}
-							{#if item.isFlagged}
-								<span
-									class="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-400"
-									title="Marked for review"
-								></span>
-							{/if}
-						</button>
-					{/each}
-				</div>
+				{#if canOpenSearchInAll && navSearchNumber !== null}
+					<button
+						type="button"
+						onclick={() => void openQuestionInAll(navSearchNumber)}
+						class="rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-left text-xs font-medium text-accent transition-colors hover:bg-accent/20"
+					>
+						#{navSearchNumber} is outside current filter — Open #{navSearchNumber} in All →
+					</button>
+				{/if}
+
+				{#if filteredNavItems.length === 0}
+					<p class="py-6 text-center text-xs text-text-muted">
+						No matching question numbers in this view.
+					</p>
+				{:else}
+					<div class="grid flex-1 grid-cols-5 content-start gap-1.5 overflow-y-auto pr-1">
+						{#each filteredNavItems as item (item.index)}
+							{@const isCurrent = item.index === currentIndex}
+							{@const isExactMatch = navSearchNumber === item.index}
+							<button
+								type="button"
+								onclick={() => {
+									closeNavigator();
+									void goToQuestion(item.index);
+								}}
+								class={[
+									'relative flex h-9 items-center justify-center rounded-md border text-xs font-medium transition-colors',
+									isExactMatch && !isCurrent ? 'ring-2 ring-accent/70' : '',
+									isCurrent
+										? 'border-accent bg-accent text-white'
+										: item.status === 'correct'
+											? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+											: item.status === 'incorrect'
+												? 'border-red-500/40 bg-red-500/15 text-red-300'
+												: 'border-border bg-bg text-text-muted hover:bg-surface-hover hover:text-text'
+								]}
+							>
+								{item.index}
+								{#if item.isFlagged}
+									<span
+										class="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-400"
+										title="Marked for review"
+									></span>
+								{/if}
+							</button>
+						{/each}
+					</div>
+				{/if}
 			</aside>
 		{/if}
 	{/if}

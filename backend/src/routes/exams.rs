@@ -11,7 +11,7 @@ use crate::{
         ClientInfoResponse, CreateQuestionNoteRequest, DeleteQuestionNoteResponse,
         ExamAnswerRecord, ExamDetail, ExamListQuery, ExamQuestionPayload, ExamQuestionQuery,
         FlagQuestionRequest, FlagQuestionResponse, NormalizedExamListParams,
-        PaginatedExamsResponse, QuestionFilter, QuestionNote, RenameClientRequest,
+        PaginatedExamsResponse, QuestionFilter, QuestionNote, QuestionType, RenameClientRequest,
         ResetExamResponse, ResetQuestionResponse, SubmitAnswerRequest, SyncClientRequest,
         UpdateQuestionNoteRequest, VoteNoteRequest, VoteNoteResponse,
     },
@@ -116,6 +116,7 @@ async fn get_exam_question_handler(
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
+    let question_type = QuestionType::parse(query.question_type.as_deref())?;
     let filter = QuestionFilter::parse(query.filter.as_deref())?;
 
     let payload = exam_repo::get_exam_question(
@@ -124,6 +125,7 @@ async fn get_exam_question_handler(
         client_id.as_deref(),
         topic_id,
         case_study_id,
+        question_type,
         filter,
         query.q,
     )
