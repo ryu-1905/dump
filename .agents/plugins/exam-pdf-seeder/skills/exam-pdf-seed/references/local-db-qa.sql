@@ -101,3 +101,30 @@ SELECT
         WHERE q.exam_id = :'exam_id' AND q.question_type = 'drag_drop'
           AND NULLIF(BTRIM(tg->>'labelVi'), '') IS NULL
     ) AS missing_drag_target_vi;
+
+\echo '=== 8. Duplicate Topic Name / Case Study Title & Empty Group Audit ==='
+SELECT 'duplicate_topic_name' AS issue_type, name AS value, COUNT(*) AS occurrences
+FROM topics
+WHERE exam_id = :'exam_id'
+GROUP BY name
+HAVING COUNT(*) > 1
+UNION ALL
+SELECT 'empty_topic' AS issue_type, t.id AS value, 0 AS occurrences
+FROM topics t
+LEFT JOIN questions q ON q.exam_id = t.exam_id AND q.topic_id = t.id
+WHERE t.exam_id = :'exam_id'
+GROUP BY t.id
+HAVING COUNT(q.id) = 0
+UNION ALL
+SELECT 'duplicate_case_study_title' AS issue_type, title AS value, COUNT(*) AS occurrences
+FROM case_studies
+WHERE exam_id = :'exam_id'
+GROUP BY title
+HAVING COUNT(*) > 1
+UNION ALL
+SELECT 'empty_case_study' AS issue_type, cs.id AS value, 0 AS occurrences
+FROM case_studies cs
+LEFT JOIN questions q ON q.exam_id = cs.exam_id AND q.case_study_id = cs.id
+WHERE cs.exam_id = :'exam_id'
+GROUP BY cs.id
+HAVING COUNT(q.id) = 0;

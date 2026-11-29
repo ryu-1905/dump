@@ -23,7 +23,7 @@ You are the **Phase 5 Manager (`Review Lead`)**. You manage **100% AI independen
      - Original source PDF paths (`qNNN.pdf` / `cs_XX.pdf`)
      - Path to `references/json-contract.md`
      - User's source-defect policy and mandatory bilingual EN + VI completeness check
-     - **Case Study Content Check**: Always verify each question's `case_study_id` against the Case Study's actual **body content** (company name, background, requirements) rather than `"Case study"` header text alone.
+      - **Case Study & Topic Canonical Check**: Always verify each question's `case_study_id` against the Case Study's actual **body content** (company name, background, requirements) rather than `"Case study"` header text alone, and ensure no synonym/duplicate `topic_id` or `case_study_id` is introduced compared to the locked canonical registry.
 2. **Handle Worker Verdicts**:
    - **`PASS` or `PASS_WITH_FIXES`**:
      - Immediately `send_message` to `exam-sql-manager` (using its `conversationId`) with the approved `batch_id`, `category`, `json_path`, and question range so SQL generation starts right away.

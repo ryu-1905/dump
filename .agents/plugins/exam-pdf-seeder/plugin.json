@@ -1,7 +1,7 @@
 {
   "name": "exam-pdf-seeder",
   "displayName": "Exam PDF Seeder Pipeline",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Hierarchical multi-agent pipeline (Master Coordinator + 5 Phase Managers + 3 Workers) to extract, independently review, generate PostgreSQL v2 seed SQL, and verify exam dump PDFs locally before VPS deployment.",
   "suggestedPrompts": [
     "Run the exam PDF seed pipeline on mb-330 dumb/mb-330.pdf",
