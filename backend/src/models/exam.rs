@@ -293,6 +293,15 @@ pub struct ExamQuestionQuery {
     pub filter: Option<String>,
 }
 
+/// Optional scope query parameters accepted by `DELETE /api/exams/{id}/answers`.
+#[derive(Debug, Deserialize)]
+pub struct ResetExamQuery {
+    pub topic: Option<String>,
+    pub case_study: Option<String>,
+    pub question_type: Option<String>,
+    pub mock_exam: Option<String>,
+}
+
 /// Single option inside a `single_choice` / `multiple_choice` `spec.options` array.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -156,15 +156,36 @@ export async function resetQuestionAnswer(
 	);
 }
 
-export async function resetExamProgress(examId: string): Promise<ResetExamResponse> {
+export async function resetExamProgress(
+	examId: string,
+	options: {
+		topicId?: string | null;
+		caseStudyId?: string | null;
+		questionType?: QuestionType | null;
+		mockExamId?: string | null;
+	} = {}
+): Promise<ResetExamResponse> {
 	getClientId();
 
 	if (USE_MOCK_API) {
-		return mockResetExamProgress(examId);
+		return mockResetExamProgress(examId, options);
 	}
-	return apiRequest<ResetExamResponse>(`/exams/${encodeURIComponent(examId)}/answers`, {
-		method: 'DELETE'
-	});
+
+	const qs = new URLSearchParams();
+	if (options.topicId) qs.set('topic', options.topicId);
+	if (options.caseStudyId) qs.set('case_study', options.caseStudyId);
+	if (options.questionType) qs.set('question_type', options.questionType);
+	if (options.mockExamId) qs.set('mock_exam', options.mockExamId);
+	const query = qs.toString();
+
+	return apiRequest<ResetExamResponse>(
+		query
+			? `/exams/${encodeURIComponent(examId)}/answers?${query}`
+			: `/exams/${encodeURIComponent(examId)}/answers`,
+		{
+			method: 'DELETE'
+		}
+	);
 }
 
 export async function listQuestionNotes(

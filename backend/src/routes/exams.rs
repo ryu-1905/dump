@@ -12,8 +12,8 @@ use crate::{
         ExamAnswerRecord, ExamDetail, ExamListQuery, ExamQuestionPayload, ExamQuestionQuery,
         FlagQuestionRequest, FlagQuestionResponse, NormalizedExamListParams,
         PaginatedExamsResponse, QuestionFilter, QuestionNote, QuestionType, RenameClientRequest,
-        ResetExamResponse, ResetQuestionResponse, SubmitAnswerRequest, SyncClientRequest,
-        UpdateQuestionNoteRequest, VoteNoteRequest, VoteNoteResponse,
+        ResetExamQuery, ResetExamResponse, ResetQuestionResponse, SubmitAnswerRequest,
+        SyncClientRequest, UpdateQuestionNoteRequest, VoteNoteRequest, VoteNoteResponse,
     },
     repositories::exam_repo,
     state::AppState,
@@ -227,14 +227,41 @@ async fn reset_question_answer_handler(
     Ok(Json(response))
 }
 
-/// `DELETE /api/exams/{id}/answers` — resets all answers, progress, and flags for an exam.
+/// `DELETE /api/exams/{id}/answers` — resets answers/progress for an exam (or just answers in the requested scope).
 async fn reset_exam_progress_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(exam_id): Path<String>,
+    Query(query): Query<ResetExamQuery>,
 ) -> Result<Json<ResetExamResponse>, AppError> {
     let client_id = require_client_id(&headers)?;
-    let response = exam_repo::reset_exam_progress(&state.pool, &exam_id, &client_id).await?;
+    let topic_id = query
+        .topic
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let case_study_id = query
+        .case_study
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let question_type = QuestionType::parse(query.question_type.as_deref())?;
+    let mock_exam_id = query
+        .mock_exam
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let response = exam_repo::reset_exam_progress(
+        &state.pool,
+        &exam_id,
+        &client_id,
+        topic_id,
+        case_study_id,
+        question_type,
+        mock_exam_id,
+    )
+    .await?;
     Ok(Json(response))
 }
 

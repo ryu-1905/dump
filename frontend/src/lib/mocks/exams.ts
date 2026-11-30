@@ -873,10 +873,63 @@ export function mockResetQuestionAnswer(
 	return Promise.resolve({ questionId, reset: true });
 }
 
-export function mockResetExamProgress(examId: string): Promise<ResetExamResponse> {
+export function mockResetExamProgress(
+	examId: string,
+	options: {
+		topicId?: string | null;
+		caseStudyId?: string | null;
+		questionType?: QuestionType | null;
+		mockExamId?: string | null;
+	} = {}
+): Promise<ResetExamResponse> {
 	const store = readProgressStore();
-	store[examId] = { lastQuestionIndex: null, answers: {} };
-	writeProgressStore(store);
+	const isScoped = Boolean(
+		options.topicId || options.caseStudyId || options.questionType || options.mockExamId
+	);
+
+	if (!isScoped) {
+		store[examId] = { lastQuestionIndex: null, answers: {} };
+		writeProgressStore(store);
+		return Promise.resolve({ examId, reset: true });
+	}
+
+	const baseExam = MOCK_EXAMS.find((item) => item.id === examId);
+	const entry = store[examId];
+	if (baseExam && entry) {
+		const summary = mergeExamWithProgress(baseExam, entry);
+		const allQuestions = buildMockQuestions(summary, buildMockTopics(summary));
+		let pool = allQuestions;
+		if (options.mockExamId) {
+			const match = /^mock-(\d+)$/.exec(options.mockExamId);
+			const num = match ? Number(match[1]) : 1;
+			const start = Math.max(0, (num - 1) * 50);
+			pool = allQuestions.slice(start, start + 50);
+		}
+		const targetIds = new Set(
+			pool
+				.filter((item) => {
+					if (options.topicId && item.topicId !== options.topicId) return false;
+					if (options.questionType && item.questionType !== options.questionType) return false;
+					if (options.caseStudyId === '__any__' && !item.caseStudyId) return false;
+					if (
+						options.caseStudyId &&
+						options.caseStudyId !== '__any__' &&
+						item.caseStudyId !== options.caseStudyId
+					) {
+						return false;
+					}
+					return true;
+				})
+				.map((q) => q.id)
+		);
+		const nextAnswers = { ...entry.answers };
+		for (const qid of targetIds) {
+			delete nextAnswers[qid];
+		}
+		store[examId] = { ...entry, answers: nextAnswers };
+		writeProgressStore(store);
+	}
+
 	return Promise.resolve({ examId, reset: true });
 }
 

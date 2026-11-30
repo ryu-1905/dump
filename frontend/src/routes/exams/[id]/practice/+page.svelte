@@ -481,17 +481,32 @@
 		}
 	}
 
+	let hasCustomScope = $derived(
+		Boolean(topicIdParam || caseStudyParam || questionTypeParam || mockExamParam)
+	);
+	let resetScopeLabel = $derived(
+		activeMockExam ? 'Reset mock exam' : hasCustomScope ? 'Reset section' : 'Reset exam'
+	);
+
 	async function handleResetExam() {
 		if (!examId || resettingExam) return;
 		resettingExam = true;
 		error = null;
 		try {
-			await resetExamProgress(examId);
+			await resetExamProgress(examId, {
+				topicId: topicIdParam,
+				caseStudyId: caseStudyParam,
+				questionType: questionTypeParam,
+				mockExamId: mockExamParam
+			});
 			currentAnswer = null;
 			selectedOptionIds = [];
 			mappingAnswer = {};
+			if (mockExamParam && timerEnabled) {
+				resetTimer();
+			}
 			// eslint-disable-next-line svelte/no-navigation-without-resolve
-			await goto(buildPracticeUrl(1, 'all'));
+			await goto(buildPracticeUrl(null, 'all'));
 			await loadQuestion(
 				examId,
 				topicIdParam,
@@ -499,7 +514,7 @@
 				questionTypeParam,
 				mockExamParam,
 				'all',
-				1
+				null
 			);
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Failed to reset exam';
@@ -620,7 +635,7 @@
 						onclick={() => void handleResetExam()}
 						class="rounded-md border border-border bg-surface px-2.5 py-1 font-medium text-text-muted transition-colors hover:border-red-500/40 hover:text-red-300 disabled:opacity-50"
 					>
-						{resettingExam ? 'Resetting...' : 'Reset exam'}
+						{resettingExam ? 'Resetting...' : resetScopeLabel}
 					</button>
 				{/if}
 				<button

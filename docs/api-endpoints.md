@@ -274,7 +274,10 @@ Evaluates the submitted answer (choice array or slot/target map) with partial cr
 ```
 
 - **`DELETE /api/exams/:id/answers/:questionId`**: Deletes the client's submitted answer for a single question (returning it to unanswered) and returns `{ "questionId": "...", "reset": true }`.
-- **`DELETE /api/exams/:id/answers`**: Clears all submitted answers, `client_exam_progress`, and `client_question_flags` for `(client_id, exam_id)` and returns `{ "examId": "...", "reset": true }`.
+- **`DELETE /api/exams/:id/answers`**: Accepts optional scope query parameters (`topic`, `case_study`, `question_type`, `mock_exam`).
+  - When scoped, deletes only submitted answers (`client_answers`) for questions matching that scope, leaving other mock exams, topics, and flags intact.
+  - When unscoped, clears all submitted answers, `client_exam_progress`, and `client_question_flags` for `(client_id, exam_id)`.
+  - Returns `{ "examId": "...", "reset": true }`.
 
 ---
 

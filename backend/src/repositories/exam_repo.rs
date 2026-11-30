@@ -1105,11 +1105,62 @@ pub async fn reset_question_answer(
 }
 
 /// Clears all submitted answers, progress, and review flags for a client in an exam.
+/// Resets submitted answers (either for a specific scope or the entire exam).
 pub async fn reset_exam_progress(
     pool: &PgPool,
     exam_id: &str,
     client_id: &str,
+    topic_id: Option<&str>,
+    case_study_id: Option<&str>,
+    question_type: Option<QuestionType>,
+    mock_exam_id: Option<&str>,
 ) -> Result<ResetExamResponse, AppError> {
+    let is_scoped = topic_id.is_some()
+        || case_study_id.is_some()
+        || question_type.is_some()
+        || mock_exam_id.is_some();
+
+    if is_scoped {
+        sqlx::query(
+            r#"
+DELETE FROM client_answers
+WHERE client_id = $1
+  AND exam_id = $2
+  AND question_id IN (
+      SELECT q.id
+      FROM questions q
+      LEFT JOIN mock_exam_questions meq
+          ON meq.exam_id = q.exam_id
+         AND meq.question_id = q.id
+         AND $6::text IS NOT NULL
+         AND meq.mock_exam_id = $6::text
+      WHERE q.exam_id = $2
+        AND ($3::text IS NULL OR q.topic_id = $3::text)
+        AND (
+            $4::text IS NULL
+            OR ($4::text = '__any__' AND q.case_study_id IS NOT NULL)
+            OR q.case_study_id = $4::text
+        )
+        AND ($5::text IS NULL OR q.question_type::text = $5::text)
+        AND ($6::text IS NULL OR meq.question_id IS NOT NULL)
+  )
+"#,
+        )
+        .bind(client_id)
+        .bind(exam_id)
+        .bind(topic_id)
+        .bind(case_study_id)
+        .bind(question_type.map(QuestionType::as_str))
+        .bind(mock_exam_id)
+        .execute(pool)
+        .await?;
+
+        return Ok(ResetExamResponse {
+            exam_id: exam_id.to_string(),
+            reset: true,
+        });
+    }
+
     let mut tx = pool.begin().await?;
 
     sqlx::query("DELETE FROM client_answers WHERE client_id = $1 AND exam_id = $2")
