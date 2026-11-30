@@ -34,6 +34,7 @@
 	let examId = $derived(page.params.id ?? '');
 	let topicIdParam = $derived(page.url.searchParams.get('topic'));
 	let caseStudyParam = $derived(page.url.searchParams.get('case_study'));
+	let mockExamParam = $derived(page.url.searchParams.get('mock_exam'));
 	let questionTypeParam = $derived.by<QuestionType | null>(() => {
 		const raw = page.url.searchParams.get('question_type');
 		if (
@@ -78,6 +79,47 @@
 	let showNavigator = $state(false);
 	let navSearch = $state('');
 	let error = $state<string | null>(null);
+
+	let timerEnabled = $state(false);
+	let timerRunning = $state(false);
+	let remainingSeconds = $state(100 * 60);
+	let initializedTimerScope = $state<string | null>(null);
+
+	let activeMockExam = $derived(
+		mockExamParam ? (exam?.mockExams?.find((m) => m.id === mockExamParam) ?? null) : null
+	);
+	let timerDurationSeconds = $derived((activeMockExam?.durationMinutes ?? 100) * 60);
+	let formattedTimer = $derived.by(() => {
+		const mins = Math.floor(remainingSeconds / 60);
+		const secs = remainingSeconds % 60;
+		return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+	});
+
+	function toggleTimerEnabled() {
+		if (timerEnabled) {
+			timerEnabled = false;
+			timerRunning = false;
+			return;
+		}
+		remainingSeconds = timerDurationSeconds;
+		timerEnabled = true;
+		timerRunning = true;
+	}
+
+	function toggleTimerRunning() {
+		if (!timerEnabled) return;
+		if (remainingSeconds <= 0) {
+			remainingSeconds = timerDurationSeconds;
+			timerRunning = true;
+			return;
+		}
+		timerRunning = !timerRunning;
+	}
+
+	function resetTimer() {
+		remainingSeconds = timerDurationSeconds;
+		timerRunning = timerEnabled;
+	}
 
 	let navSearchTrimmed = $derived(navSearch.trim());
 	let navSearchNumber = $derived.by(() => {
@@ -207,6 +249,7 @@
 		topicId: string | null,
 		caseStudyId: string | null,
 		questionType: QuestionType | null,
+		mockExamId: string | null,
 		filter: QuestionFilter,
 		q: number | null
 	) {
@@ -219,6 +262,7 @@
 				topicId,
 				caseStudyId,
 				questionType,
+				mockExamId,
 				filter,
 				q
 			});
@@ -226,6 +270,18 @@
 
 			exam = payload.exam;
 			headerState.examCode = payload.exam.code;
+
+			const timerScopeKey = mockExamId ? `${id}:${mockExamId}` : `${id}:practice`;
+			if (untrack(() => initializedTimerScope) !== timerScopeKey) {
+				initializedTimerScope = timerScopeKey;
+				const matchedMock = mockExamId
+					? payload.exam.mockExams?.find((m) => m.id === mockExamId) ?? null
+					: null;
+				const initialSeconds = (matchedMock?.durationMinutes ?? 100) * 60;
+				remainingSeconds = initialSeconds;
+				timerEnabled = Boolean(mockExamId);
+				timerRunning = Boolean(mockExamId);
+			}
 			currentQuestion = payload.question;
 			currentCaseStudy = payload.caseStudy ?? null;
 			currentAnswer = payload.answer;
@@ -255,6 +311,7 @@
 		if (topicIdParam) parts.push(`topic=${encodeURIComponent(topicIdParam)}`);
 		if (caseStudyParam) parts.push(`case_study=${encodeURIComponent(caseStudyParam)}`);
 		if (questionTypeParam) parts.push(`question_type=${encodeURIComponent(questionTypeParam)}`);
+		if (mockExamParam) parts.push(`mock_exam=${encodeURIComponent(mockExamParam)}`);
 		if (nextFilter !== 'all') parts.push(`filter=${encodeURIComponent(nextFilter)}`);
 		if (nextIndex !== null) parts.push(`q=${encodeURIComponent(String(nextIndex))}`);
 		return parts.length > 0 ? `${base}?${parts.join('&')}` : base;
@@ -435,7 +492,15 @@
 			mappingAnswer = {};
 			// eslint-disable-next-line svelte/no-navigation-without-resolve
 			await goto(buildPracticeUrl(1, 'all'));
-			await loadQuestion(examId, topicIdParam, caseStudyParam, questionTypeParam, 'all', 1);
+			await loadQuestion(
+				examId,
+				topicIdParam,
+				caseStudyParam,
+				questionTypeParam,
+				mockExamParam,
+				'all',
+				1
+			);
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Failed to reset exam';
 		} finally {
@@ -450,10 +515,24 @@
 				topicIdParam,
 				caseStudyParam,
 				questionTypeParam,
+				mockExamParam,
 				filterParam,
 				questionParam
 			);
 		}
+	});
+
+	$effect(() => {
+		if (!timerEnabled || !timerRunning || remainingSeconds <= 0) return;
+		const intervalId = setInterval(() => {
+			if (remainingSeconds <= 1) {
+				remainingSeconds = 0;
+				timerRunning = false;
+			} else {
+				remainingSeconds -= 1;
+			}
+		}, 1000);
+		return () => clearInterval(intervalId);
 	});
 
 	onDestroy(() => {
@@ -478,7 +557,56 @@
 		</a>
 
 		{#if exam}
-			<div class="flex flex-wrap items-center gap-4 text-xs text-text-muted">
+			<div class="flex flex-wrap items-center gap-3 text-xs text-text-muted">
+				<div class="flex items-center gap-1.5">
+					<button
+						type="button"
+						onclick={toggleTimerEnabled}
+						class={[
+							'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium transition-colors',
+							timerEnabled
+								? 'border-accent/40 bg-accent/15 text-accent'
+								: 'border-border bg-surface text-text-muted hover:bg-surface-hover hover:text-text'
+						]}
+					>
+						<span>⏱</span>
+						<span>{timerEnabled ? 'Timer: ON' : 'Timer: OFF'}</span>
+					</button>
+
+					{#if timerEnabled}
+						<span
+							class={[
+								'rounded-lg border px-2.5 py-1 font-mono font-semibold tabular-nums',
+								remainingSeconds === 0
+									? 'border-red-500/50 bg-red-500/15 text-red-300'
+									: remainingSeconds < 600
+										? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+										: 'border-border bg-surface text-text'
+							]}
+						>
+							{remainingSeconds === 0 ? "Time's up" : formattedTimer}
+						</span>
+						<button
+							type="button"
+							onclick={toggleTimerRunning}
+							aria-label={timerRunning ? 'Pause timer' : 'Resume timer'}
+							title={timerRunning ? 'Pause timer' : 'Resume timer'}
+							class="rounded-md border border-border bg-surface px-2 py-1 text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
+						>
+							{timerRunning ? '⏸' : '▶'}
+						</button>
+						<button
+							type="button"
+							onclick={resetTimer}
+							aria-label="Reset timer"
+							title="Reset timer"
+							class="rounded-md border border-border bg-surface px-2 py-1 text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
+						>
+							↺
+						</button>
+					{/if}
+				</div>
+
 				<span>
 					Answered: <strong class="font-medium text-text">{answeredCount}</strong> / {exam.totalQuestions}
 				</span>
@@ -538,8 +666,17 @@
 			</a>
 		</div>
 	{:else if exam && currentQuestion}
-		{#if activeTopic || caseStudyParam || questionTypeParam}
+		{#if activeTopic || caseStudyParam || questionTypeParam || activeMockExam}
 			<div class="flex flex-wrap items-center gap-2">
+				{#if activeMockExam}
+					<span
+						class="inline-flex rounded-full border border-accent/30 bg-accent/15 px-3 py-1 text-xs font-medium text-accent"
+					>
+						{headerState.showVi && activeMockExam.titleVi
+							? activeMockExam.titleVi
+							: activeMockExam.title}
+					</span>
+				{/if}
 				{#if activeTopic}
 					<span
 						class="inline-flex rounded-full border border-accent/30 bg-accent/15 px-3 py-1 text-xs font-medium text-accent"

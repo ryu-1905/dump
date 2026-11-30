@@ -10,6 +10,9 @@ This document describes the PostgreSQL 19 schema, constraints, indexes, and migr
 erDiagram
     exams ||--o{ topics : has
     exams ||--o{ case_studies : contains
+    exams ||--o{ mock_exams : defines
+    mock_exams ||--o{ mock_exam_questions : includes
+    questions ||--o{ mock_exam_questions : assigned_to
     topics ||--o{ questions : groups
     case_studies ||--o{ questions : contextualizes
     exams ||--o{ client_exam_progress : tracks
@@ -55,6 +58,23 @@ erDiagram
         text title_vi
         jsonb sections
         jsonb images
+    }
+
+    mock_exams {
+        text exam_id PK,FK
+        text id PK
+        text title
+        text title_vi
+        smallint duration_minutes
+        smallint passing_score
+        int sort_order
+    }
+
+    mock_exam_questions {
+        text exam_id PK,FK
+        text mock_exam_id PK,FK
+        text question_id PK,FK
+        int sort_order
     }
 
     questions {
@@ -188,6 +208,7 @@ clients (id PK)
 | `client_question_flags` | `idx_client_flags_nav (client_id, exam_id, question_index)` | Fast lookup of flagged ("Mark for review") questions |
 | `question_notes` | `idx_question_notes_question_created (exam_id, question_id, created_at DESC, id DESC)` | Fast chronological listing of all users' notes per question |
 | `question_notes` | `idx_question_notes_client (client_id)` | Cascade updates/deletes when renaming or syncing a client ID |
+| `mock_exam_questions` | `idx_mock_exam_questions_lookup (exam_id, mock_exam_id, sort_order)` | Ordered question lookup for fixed mock exam sets |
 | `question_notes` | `idx_question_notes_parent (parent_id) WHERE parent_id IS NOT NULL` | **Partial Index:** Fast lookup of 1-level replies per parent note |
 | `question_note_votes` | `idx_question_note_votes_client (client_id)` | Cascade updates/deletes when renaming or syncing a client ID |
 

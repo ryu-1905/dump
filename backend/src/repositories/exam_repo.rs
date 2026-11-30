@@ -8,11 +8,12 @@ use crate::{
     models::exam::{
         AnswerValue, CaseStudy, CaseStudySection, ChoiceSpec, ClientInfoResponse,
         DeleteQuestionNoteResponse, DragDropSpec, ExamAnswerRecord, ExamCaseStudySummary,
-        ExamDetail, ExamQuestion, ExamQuestionPayload, ExamQuestionTypeSummary, ExamSummary,
-        ExamTopic, FlagQuestionRequest, FlagQuestionResponse, HotspotSpec,
-        NormalizedExamListParams, PaginatedExamsResponse, QuestionFilter, QuestionImage,
-        QuestionNavItem, QuestionNavStatus, QuestionNote, QuestionType, ResetExamResponse,
-        ResetQuestionResponse, SubmitAnswerRequest, VoteNoteResponse,
+        ExamDetail, ExamMockExamSummary, ExamQuestion, ExamQuestionPayload,
+        ExamQuestionTypeSummary, ExamSummary, ExamTopic, FlagQuestionRequest,
+        FlagQuestionResponse, HotspotSpec, NormalizedExamListParams, PaginatedExamsResponse,
+        QuestionFilter, QuestionImage, QuestionNavItem, QuestionNavStatus, QuestionNote,
+        QuestionType, ResetExamResponse, ResetQuestionResponse, SubmitAnswerRequest,
+        VoteNoteResponse,
     },
 };
 
@@ -248,6 +249,39 @@ HAVING COUNT(q.id) > 0
 ORDER BY MIN(q.question_index) ASC, cs.id ASC
 "#;
 
+const GET_EXAM_MOCK_EXAMS_SQL: &str = r#"
+SELECT
+    me.id,
+    me.title,
+    me.title_vi,
+    me.duration_minutes,
+    me.passing_score,
+    COUNT(q.id)::bigint AS question_count,
+    COUNT(ca.question_id)::bigint AS answered_count,
+    (ARRAY_AGG(q.question_index ORDER BY meq.sort_order ASC))[1] AS start_question_index,
+    CASE
+        WHEN $3::integer IS NOT NULL
+             AND COALESCE(BOOL_OR(q.question_index = $3::integer), FALSE)
+        THEN $3::integer
+        ELSE NULL
+    END AS continue_question_index
+FROM mock_exams me
+INNER JOIN mock_exam_questions meq
+    ON meq.exam_id = me.exam_id
+   AND meq.mock_exam_id = me.id
+INNER JOIN questions q
+    ON q.exam_id = meq.exam_id
+   AND q.id = meq.question_id
+LEFT JOIN client_answers ca
+    ON ca.question_id = q.id
+   AND $2::text IS NOT NULL
+   AND ca.client_id = $2::text
+WHERE me.exam_id = $1
+GROUP BY me.exam_id, me.id, me.title, me.title_vi, me.duration_minutes, me.passing_score, me.sort_order
+HAVING COUNT(q.id) > 0
+ORDER BY me.sort_order ASC, me.id ASC
+"#;
+
 #[derive(Debug, FromRow)]
 struct ExamHeaderRow {
     id: String,
@@ -296,6 +330,13 @@ pub async fn get_exam_overview(
         .fetch_all(pool)
         .await?;
 
+    let mock_exams: Vec<ExamMockExamSummary> = sqlx::query_as(GET_EXAM_MOCK_EXAMS_SQL)
+        .bind(exam_id)
+        .bind(client_id)
+        .bind(header.last_question_index)
+        .fetch_all(pool)
+        .await?;
+
     Ok(ExamDetail {
         summary: ExamSummary {
             id: header.id,
@@ -312,6 +353,7 @@ pub async fn get_exam_overview(
         topics,
         question_types,
         case_studies,
+        mock_exams,
     })
 }
 
@@ -328,6 +370,11 @@ SELECT
     ca.is_correct,
     (cf.question_id IS NOT NULL) AS is_flagged
 FROM questions q
+LEFT JOIN mock_exam_questions meq
+    ON meq.exam_id = q.exam_id
+   AND meq.question_id = q.id
+   AND $7::text IS NOT NULL
+   AND meq.mock_exam_id = $7::text
 LEFT JOIN client_answers ca
     ON ca.question_id = q.id
    AND $2::text IS NOT NULL
@@ -349,7 +396,8 @@ WHERE q.exam_id = $1
       OR ($5::text = 'flagged' AND cf.question_id IS NOT NULL)
   )
   AND ($6::text IS NULL OR q.question_type::text = $6::text)
-ORDER BY q.question_index ASC
+  AND ($7::text IS NULL OR meq.question_id IS NOT NULL)
+ORDER BY CASE WHEN $7::text IS NOT NULL THEN meq.sort_order ELSE q.question_index END ASC, q.question_index ASC
 "#;
 
 const COUNT_FLAGGED_QUESTIONS_SQL: &str = r#"
@@ -442,7 +490,8 @@ struct CaseStudyRow {
     images: Json<Vec<QuestionImage>>,
 }
 
-/// Loads one practice question (optionally scoped to topic/case_study/question_type/filter) and records `last_question_index`.
+/// Loads one practice question (optionally scoped to topic/case_study/question_type/mock_exam/filter) and records `last_question_index`.
+#[allow(clippy::too_many_arguments)]
 pub async fn get_exam_question(
     pool: &PgPool,
     exam_id: &str,
@@ -450,6 +499,7 @@ pub async fn get_exam_question(
     topic_id: Option<&str>,
     case_study_id: Option<&str>,
     question_type: Option<QuestionType>,
+    mock_exam_id: Option<&str>,
     filter: QuestionFilter,
     requested_q: Option<i32>,
 ) -> Result<ExamQuestionPayload, AppError> {
@@ -462,6 +512,7 @@ pub async fn get_exam_question(
         .bind(case_study_id)
         .bind(filter.as_str())
         .bind(question_type.map(QuestionType::as_str))
+        .bind(mock_exam_id)
         .fetch_all(pool)
         .await?;
 
@@ -476,6 +527,7 @@ pub async fn get_exam_question(
     } else if topic_id.is_none()
         && case_study_id.is_none()
         && question_type.is_none()
+        && mock_exam_id.is_none()
         && filter == QuestionFilter::All
         && let Some(last_q) = exam.summary.last_question_index
     {
@@ -517,6 +569,20 @@ pub async fn get_exam_question(
         }
         for cs in &mut exam.case_studies {
             cs.continue_question_index = if selected.case_study_id.as_deref() == Some(cs.id.as_str()) {
+                Some(current_index)
+            } else {
+                None
+            };
+        }
+        let owning_mock_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT mock_exam_id FROM mock_exam_questions WHERE exam_id = $1 AND question_id = $2",
+        )
+        .bind(exam_id)
+        .bind(&selected.id)
+        .fetch_all(pool)
+        .await?;
+        for me in &mut exam.mock_exams {
+            me.continue_question_index = if owning_mock_ids.iter().any(|id| id == &me.id) {
                 Some(current_index)
             } else {
                 None

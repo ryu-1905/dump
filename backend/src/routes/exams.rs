@@ -117,6 +117,11 @@ async fn get_exam_question_handler(
         .filter(|s| !s.is_empty());
 
     let question_type = QuestionType::parse(query.question_type.as_deref())?;
+    let mock_exam_id = query
+        .mock_exam
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let filter = QuestionFilter::parse(query.filter.as_deref())?;
 
     let payload = exam_repo::get_exam_question(
@@ -126,6 +131,7 @@ async fn get_exam_question_handler(
         topic_id,
         case_study_id,
         question_type,
+        mock_exam_id,
         filter,
         query.q,
     )

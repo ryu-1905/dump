@@ -162,12 +162,25 @@ export interface ExamCaseStudySummary {
 	continueQuestionIndex?: number | null;
 }
 
+export interface ExamMockExamSummary {
+	id: string;
+	title: string;
+	titleVi?: string;
+	durationMinutes: number;
+	passingScore: number;
+	questionCount: number;
+	answeredCount?: number;
+	startQuestionIndex?: number;
+	continueQuestionIndex?: number | null;
+}
+
 export interface ExamDetail extends ExamSummary {
 	description: string;
 	descriptionVi?: string;
 	topics: ExamTopic[];
 	questionTypes?: ExamQuestionTypeSummary[];
 	caseStudies?: ExamCaseStudySummary[];
+	mockExams?: ExamMockExamSummary[];
 }
 
 export type QuestionNavStatus = 'unanswered' | 'correct' | 'incorrect';

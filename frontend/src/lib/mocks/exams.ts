@@ -4,6 +4,7 @@ import {
 	type ExamAnswerRecord,
 	type ExamDetail,
 	type ExamListParams,
+	type ExamMockExamSummary,
 	type ExamQuestion,
 	type ExamQuestionPayload,
 	type ExamQuestionTypeSummary,
@@ -648,8 +649,36 @@ export function mockGetExamOverview(examId: string): Promise<ExamDetail> {
 				};
 			})
 			.filter((x): x is ExamQuestionTypeSummary => x !== null),
-		caseStudies: []
+		caseStudies: [],
+		mockExams: buildMockExamSets(summary, questions, answers, continueQuestion?.index ?? null)
 	});
+}
+
+function buildMockExamSets(
+	summary: ExamSummary,
+	questions: ExamQuestion[],
+	answers: Record<string, ExamAnswerRecord>,
+	lastIndex: number | null
+): ExamMockExamSummary[] {
+	const chunkSize = 50;
+	const sets: ExamMockExamSummary[] = [];
+	for (let i = 0; i < questions.length; i += chunkSize) {
+		const chunk = questions.slice(i, i + chunkSize);
+		const num = sets.length + 1;
+		const hasLast = lastIndex !== null && chunk.some((q) => q.index === lastIndex);
+		sets.push({
+			id: `mock-${num}`,
+			title: `${summary.code} Mock Exam ${num}`,
+			titleVi: `Đề thi thử ${summary.code} số ${num}`,
+			durationMinutes: 100,
+			passingScore: 700,
+			questionCount: chunk.length,
+			answeredCount: chunk.filter((q) => Boolean(answers[q.id])).length,
+			startQuestionIndex: chunk[0]?.index ?? 1,
+			continueQuestionIndex: hasLast ? lastIndex : null
+		});
+	}
+	return sets;
 }
 
 export function mockGetExamQuestion(
@@ -658,6 +687,7 @@ export function mockGetExamQuestion(
 		topicId?: string | null;
 		caseStudyId?: string | null;
 		questionType?: QuestionType | null;
+		mockExamId?: string | null;
 		filter?: QuestionFilter | null;
 		q?: number | null;
 	} = {}
@@ -674,7 +704,15 @@ export function mockGetExamQuestion(
 	const allQuestions = buildMockQuestions(summary, topics);
 	const answers = existing?.answers ?? buildSeededAnswers(baseExam, allQuestions);
 
-	const scopedQuestions = allQuestions.filter((item) => {
+	let mockSlice: ExamQuestion[] | null = null;
+	if (options.mockExamId) {
+		const match = /^mock-(\d+)$/.exec(options.mockExamId);
+		const num = match ? Number(match[1]) : 1;
+		const start = Math.max(0, (num - 1) * 50);
+		mockSlice = allQuestions.slice(start, start + 50);
+	}
+
+	const scopedQuestions = (mockSlice ?? allQuestions).filter((item) => {
 		if (options.topicId && item.topicId !== options.topicId) return false;
 		if (options.questionType && item.questionType !== options.questionType) return false;
 		if (options.caseStudyId === '__any__' && !item.caseStudyId) return false;
@@ -691,7 +729,13 @@ export function mockGetExamQuestion(
 	if (options.q && Number.isInteger(options.q)) {
 		const found = scopedQuestions.findIndex((item) => item.index === options.q);
 		if (found >= 0) scopePos = found;
-	} else if (!options.topicId && !options.questionType && !options.caseStudyId && summary.lastQuestionIndex) {
+	} else if (
+		!options.topicId &&
+		!options.questionType &&
+		!options.caseStudyId &&
+		!options.mockExamId &&
+		summary.lastQuestionIndex
+	) {
 		const found = scopedQuestions.findIndex((item) => item.index === summary.lastQuestionIndex);
 		if (found >= 0) scopePos = found;
 	}

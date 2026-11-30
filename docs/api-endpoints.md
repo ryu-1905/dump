@@ -118,11 +118,24 @@ Returns full metadata and per-topic progress for a single exam without loading t
       "startQuestionIndex": 101,
       "continueQuestionIndex": null
     }
+  ],
+  "mockExams": [
+    {
+      "id": "mock-1",
+      "title": "MB-330 Mock Exam 1",
+      "titleVi": "Đề thi thử MB-330 số 1",
+      "durationMinutes": 100,
+      "passingScore": 700,
+      "questionCount": 58,
+      "answeredCount": 0,
+      "startQuestionIndex": 2,
+      "continueQuestionIndex": null
+    }
   ]
 }
 ```
 
-> **Note on `continueQuestionIndex`:** Only the single topic / question type / case study containing `lastQuestionIndex` returns a non-null `continueQuestionIndex` (equal to `lastQuestionIndex`); all others return `null`.
+> **Note on `continueQuestionIndex`:** Only the single topic / question type / case study / mock exam containing `lastQuestionIndex` returns a non-null `continueQuestionIndex` (equal to `lastQuestionIndex`); all others return `null`.
 
 ---
 
@@ -141,6 +154,7 @@ Loads one question by its actual exam question number (`q`), optionally scoped t
 | `topic` | string | omitted | Optional `topicId` to filter the navigator and Next/Previous scope to one topic. |
 | `case_study` | string | omitted | Optional `caseStudyId` to filter to one Case Study, or `__any__` to filter to all questions belonging to any Case Study. |
 | `question_type` | string | omitted | Optional `questionType` filter (`single_choice`, `multiple_choice`, `hotspot`, `drag_drop`, `simulation`). |
+| `mock_exam` | string | omitted | Optional `mockExamId` (e.g. `mock-1`) to scope questions to a fixed mock exam set ordered by `mock_exam_questions.sort_order`. |
 | `filter` | string | omitted (`all`) | Optional scope filter: `all`, `wrong` (previously answered incorrectly), or `flagged` (marked for review). |
 
 - **Side Effect:** Updates `last_question_index = question.index` in PostgreSQL for `(client_id, exam_id)`.
