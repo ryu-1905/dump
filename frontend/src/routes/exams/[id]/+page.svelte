@@ -8,6 +8,7 @@
 	import type {
 		ExamCaseStudySummary,
 		ExamDetail,
+		ExamMockExamSummary,
 		ExamQuestionTypeSummary,
 		ExamTopic,
 		QuestionType
@@ -19,7 +20,7 @@
 	let loading = $state(true);
 	let resetting = $state(false);
 	let error = $state<string | null>(null);
-	let activeTab = $state<'topics' | 'types' | 'case_studies'>('topics');
+	let activeTab = $state<'topics' | 'types' | 'case_studies' | 'mock_exams'>('topics');
 	let jumpInput = $state('');
 	let jumpError = $state<string | null>(null);
 
@@ -31,6 +32,7 @@
 
 	let questionTypes = $derived(exam?.questionTypes ?? []);
 	let caseStudies = $derived(exam?.caseStudies ?? []);
+	let mockExams = $derived(exam?.mockExams ?? []);
 	let totalCaseStudyQuestions = $derived(
 		caseStudies.reduce((acc, cs) => acc + cs.questionCount, 0)
 	);
@@ -47,6 +49,7 @@
 			topicId?: string;
 			caseStudyId?: string;
 			questionType?: QuestionType;
+			mockExamId?: string;
 			q?: number;
 		} = {}
 	): string {
@@ -54,6 +57,7 @@
 		if (options.topicId) parts.push(`topic=${encodeURIComponent(options.topicId)}`);
 		if (options.caseStudyId) parts.push(`case_study=${encodeURIComponent(options.caseStudyId)}`);
 		if (options.questionType) parts.push(`question_type=${encodeURIComponent(options.questionType)}`);
+		if (options.mockExamId) parts.push(`mock_exam=${encodeURIComponent(options.mockExamId)}`);
 		if (options.q !== undefined) parts.push(`q=${encodeURIComponent(String(options.q))}`);
 		return parts.length > 0 ? `?${parts.join('&')}` : '';
 	}
@@ -71,6 +75,11 @@
 	function getCaseStudyPracticeQuery(cs: ExamCaseStudySummary): string {
 		const targetQ = cs.continueQuestionIndex ?? cs.startQuestionIndex ?? 1;
 		return getPracticeQuery({ caseStudyId: cs.id, q: targetQ });
+	}
+
+	function getMockExamPracticeQuery(me: ExamMockExamSummary): string {
+		const targetQ = me.continueQuestionIndex ?? me.startQuestionIndex ?? 1;
+		return getPracticeQuery({ mockExamId: me.id, q: targetQ });
 	}
 
 	function questionTypeDisplayName(type: QuestionType): { en: string; vi: string } {
@@ -325,6 +334,20 @@
 						>
 							Case Studies ({caseStudies.length})
 						</button>
+						<button
+							type="button"
+							role="tab"
+							aria-selected={activeTab === 'mock_exams'}
+							onclick={() => (activeTab = 'mock_exams')}
+							class={[
+								'rounded-md px-3 py-1.5 font-medium transition-colors',
+								activeTab === 'mock_exams'
+									? 'bg-accent text-white'
+									: 'text-text-muted hover:text-text'
+							]}
+						>
+							Mock Exams ({mockExams.length})
+						</button>
 					</div>
 				</div>
 
@@ -421,7 +444,7 @@
 							</div>
 						{/each}
 					</div>
-				{:else}
+				{:else if activeTab === 'case_studies'}
 					{#if totalCaseStudyQuestions > 0}
 						{@const isContinueAnyCs = Boolean(continueCaseStudyQ)}
 						<div class="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -494,6 +517,55 @@
 											]}
 										>
 											{isContinueCs ? 'Continue' : 'Start'}
+										</a>
+										<!-- eslint-enable svelte/no-navigation-without-resolve -->
+									</div>
+								</div>
+							{/each}
+						{/if}
+					</div>
+				{:else}
+					<div class="mt-4 divide-y divide-border rounded-lg border border-border bg-bg">
+						{#if mockExams.length === 0}
+							<p class="px-4 py-6 text-center text-xs text-text-muted">
+								No mock exams configured for this exam yet.
+							</p>
+						{:else}
+							{#each mockExams as me, i (me.id)}
+								{@const meAnswered = me.answeredCount ?? 0}
+								{@const isContinueMock = Boolean(me.continueQuestionIndex)}
+								<div
+									class="flex flex-col justify-between gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
+								>
+									<div class="min-w-0">
+										<p class="truncate text-sm font-medium text-text">
+											{i + 1}. {me.title}
+										</p>
+										{#if headerState.showVi && me.titleVi}
+											<p class="mt-0.5 truncate text-xs text-accent/90">{me.titleVi}</p>
+										{/if}
+										<p class="mt-0.5 text-xs text-text-muted">
+											{meAnswered}/{me.questionCount} answered · {me.durationMinutes} min · Pass {me.passingScore}/1000
+										</p>
+									</div>
+
+									<div class="flex shrink-0 items-center gap-2.5">
+										<span
+											class="rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text-muted"
+										>
+											{me.questionCount} questions
+										</span>
+										<!-- eslint-disable svelte/no-navigation-without-resolve -->
+										<a
+											href={`${resolve('/exams/[id]/practice', { id: examId })}${getMockExamPracticeQuery(me)}`}
+											class={[
+												'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors',
+												isContinueMock
+													? 'bg-accent text-white hover:bg-accent-hover'
+													: 'border border-border bg-surface text-text hover:bg-surface-hover'
+											]}
+										>
+											{isContinueMock ? 'Continue' : 'Start'}
 										</a>
 										<!-- eslint-enable svelte/no-navigation-without-resolve -->
 									</div>

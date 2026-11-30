@@ -249,6 +249,24 @@ pub struct ExamCaseStudySummary {
     pub continue_question_index: Option<i32>,
 }
 
+/// Mock-exam breakdown and progress inside `ExamDetail`.
+#[derive(Debug, Clone, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ExamMockExamSummary {
+    pub id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_vi: Option<String>,
+    pub duration_minutes: i16,
+    pub passing_score: i16,
+    pub question_count: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answered_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_question_index: Option<i32>,
+    pub continue_question_index: Option<i32>,
+}
+
 /// Full exam overview returned by `GET /api/exams/:id`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -261,6 +279,7 @@ pub struct ExamDetail {
     pub topics: Vec<ExamTopic>,
     pub question_types: Vec<ExamQuestionTypeSummary>,
     pub case_studies: Vec<ExamCaseStudySummary>,
+    pub mock_exams: Vec<ExamMockExamSummary>,
 }
 
 /// Query parameters accepted by `GET /api/exams/{id}/questions`.
@@ -270,6 +289,7 @@ pub struct ExamQuestionQuery {
     pub topic: Option<String>,
     pub case_study: Option<String>,
     pub question_type: Option<String>,
+    pub mock_exam: Option<String>,
     pub filter: Option<String>,
 }
 
