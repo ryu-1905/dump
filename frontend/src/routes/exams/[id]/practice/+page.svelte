@@ -279,8 +279,8 @@
 					: null;
 				const initialSeconds = (matchedMock?.durationMinutes ?? 100) * 60;
 				remainingSeconds = initialSeconds;
-				timerEnabled = Boolean(mockExamId);
-				timerRunning = Boolean(mockExamId);
+				timerEnabled = false;
+				timerRunning = false;
 			}
 			currentQuestion = payload.question;
 			currentCaseStudy = payload.caseStudy ?? null;
