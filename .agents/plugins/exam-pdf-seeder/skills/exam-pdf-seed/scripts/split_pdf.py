@@ -29,7 +29,11 @@ def parse_args() -> argparse.Namespace:
         description="Inspect, trim, split, and classify an exam dump PDF for AI extraction."
     )
     parser.add_argument("--input", required=True, help="Path to source exam PDF.")
-    parser.add_argument("--output", required=True, help="Output directory for split PDFs and manifest.json.")
+    parser.add_argument(
+        "--output",
+        default=None,
+        help="Output directory for split PDFs and manifest.json (defaults to <pdf_dir>/<pdf_stem>/prep alongside --input).",
+    )
     parser.add_argument("--exam-id", required=True, help="Exam identifier slug (e.g., mb-330).")
     parser.add_argument(
         "--question-regex",
@@ -339,7 +343,8 @@ def export_slice_pdf(pymupdf_mod: Any, src_doc: Any, start_idx: int, end_idx: in
 def main() -> int:
     args = parse_args()
     input_path = Path(args.input).resolve()
-    output_dir = Path(args.output).resolve()
+    safe_stem = input_path.stem.strip() or "exam_output"
+    output_dir = Path(args.output).resolve() if args.output else (input_path.parent / safe_stem / "prep")
 
     if not input_path.is_file():
         print(f"ERROR: Input PDF not found: {input_path}", file=sys.stderr)
@@ -441,6 +446,7 @@ def main() -> int:
     summary = {
         "exam_id": args.exam_id,
         "input_pdf": str(input_path),
+        "output_dir": str(output_dir),
         "total_pages": total_pages,
         "trimmed_start_page": start_idx + 1,
         "trimmed_end_page": max_exported_end_idx + 1,

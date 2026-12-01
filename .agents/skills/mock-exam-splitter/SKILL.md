@@ -28,7 +28,7 @@ Skill này chia ngân hàng câu hỏi của một kỳ thi trong PostgreSQL th�
 3. **Kiểm tra báo cáo cân bằng:**
    Xác nhận các tiêu chí bắt buộc trong output:
    - `Overlap`: `0` câu trùng giữa các đề.
-   - `Coverage`: `100%` tổng số câu hỏi trong DB đều được phân bổ.
+   - `Coverage`: `100%` tổng số câu hỏi đủ điều kiện trong DB đều được phân bổ (mặc định loại bỏ câu `simulation`).
    - `Case Studies`: mỗi Case Study nằm trọn vẹn trong đúng 1 đề.
    - Ma trận `question_type` và `topic_id` phân bổ đều giữa các đề.
 4. **Xuất JSON (khi cần nạp vào backend/seed):**
@@ -47,5 +47,9 @@ Skill này chia ngân hàng câu hỏi của một kỳ thi trong PostgreSQL th�
 | `--duration-minutes` | `100` | Thời gian làm bài (phút) gắn vào metadata từng đề |
 | `--passing-score` | `700` | Ngưỡng điểm đạt quy đổi (`/1000`) gắn vào metadata |
 | `--seed` | `42` | Random seed cố định để kết quả chia đề tái lập 100% |
+| `--exclude-types` | `simulation` | Danh sách `question_type` (cách nhau bởi dấu phẩy) cần loại khỏi đề thi thử |
+| `--include-simulation` | `false` | Gộp lại câu `simulation` vào đề thi thử (ghi đè `--exclude-types`) |
+| `--case-studies-per-exam` | `1` | Số Case Study nguyên vẹn mỗi đề (tự xoay vòng cân bằng nếu thiếu) |
+| `--series-per-exam` | `2` | Số bộ Yes/No Series nguyên vẹn mỗi đề (tự xoay vòng cân bằng nếu thiếu) |
 | `--output-json` | *(không xuất)* | Đường dẫn file JSON đầu ra |
 | `--output-sql` | *(không xuất)* | Đường dẫn file SQL seed idempotent cho `mock_exams` và `mock_exam_questions` |

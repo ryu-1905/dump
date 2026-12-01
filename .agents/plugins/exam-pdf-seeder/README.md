@@ -13,18 +13,30 @@ Reusable 3-tier multi-agent pipeline for converting exam dump PDFs into reviewed
   5. `exam-local-db-manager` (Phases 7–8): Checks local PostgreSQL schema & existing rows (pauses to ask user if data exists or schema mismatches), runs all SQL in one transaction (`ON_ERROR_STOP=1`), and executes `local-db-qa.sql`.
 - **3 Workers** (`agents/`): `exam-extraction-worker`, `exam-review-worker`, `exam-sql-worker` (100% AI, zero scripts).
 
+## Output Directory Layout
+
+By default, all pipeline outputs are placed right next to the source PDF inside a folder matching its basename (`<pdf_dir>/<pdf_stem>/`):
+
+```text
+<pdf_dir>/<pdf_stem>/
+├── prep/                   # Phase 1–3: case_study/, text_only/, has_image/, images/, manifest.json
+├── json/                   # Phase 4–5: Canonical JSON batches
+├── sql/                    # Phase 6: FK-ordered PostgreSQL v2 seed SQL files
+├── review_report.md        # Phase 5: Aggregated review & source-PDF defect report
+└── canonical_registry.json # Locked canonical topics & case_studies across chunks
+```
+
 ## CLI Usage (`split_pdf.py`)
 
 ```powershell
 python .agents/plugins/exam-pdf-seeder/skills/exam-pdf-seed/scripts/split_pdf.py `
   --input "<path/to/exam.pdf>" `
-  --output "<path/to/scratch/prep>" `
   --exam-id "<exam-code>" `
   --extract-images `
   --max-questions 20
 ```
 
-Use `--dry-run` for Phase 1 inspection without writing split PDFs, or `--question-range 1-20` to export a specific inclusive range.
+`--output` is optional and defaults to `<pdf_dir>/<pdf_stem>/prep` alongside `--input`. Use `--dry-run` for Phase 1 inspection without writing split PDFs, or `--question-range 1-20` to export a specific inclusive range.
 
 ## Companion Rule
 

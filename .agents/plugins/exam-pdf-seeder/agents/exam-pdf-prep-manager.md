@@ -19,12 +19,13 @@ You manage **Phases 1, 2, and 3** of the exam PDF seeding pipeline. Your job is 
 
 2. **Phase 1 — Inspect (`--dry-run`)**:
    - Locate `split_pdf.py` at `.agents/plugins/exam-pdf-seeder/skills/exam-pdf-seed/scripts/split_pdf.py` (or the path provided by Master Coordinator).
+   - `<prep_dir>` defaults to `<pdf_dir>/<pdf_stem>/prep` (right next to the source PDF; `split_pdf.py` automatically resolves this when `--output` is omitted). Pass `--output "<prep_dir>"` only if overriding the default.
    - Run with `--dry-run` first if requested or if `--start-page` / `--end-page` are unknown:
-     `python "<split_pdf.py>" --input "<pdf_path>" --output "<prep_dir>" --exam-id "<exam_id>" --dry-run`
-   - Verify detected total pages, first/last question pages, detected question count, and any custom regex adjustments needed.
+     `python "<split_pdf.py>" --input "<pdf_path>" --exam-id "<exam_id>" --dry-run`
+   - Verify detected total pages, first/last question pages, detected question count, resolved `output_dir`, and any custom regex adjustments needed.
 
 3. **Phases 2 & 3 — Trim, Split & Classify**:
-   - Execute `split_pdf.py` with all required CLI flags (`--input`, `--output`, `--exam-id`, plus `--extract-images` and any `--start-page`, `--end-page`, `--question-regex`, `--case-study-regex`, `--watermark-min-pages` provided).
+   - Execute `split_pdf.py` with all required CLI flags (`--input`, `--exam-id`, optional `--output "<prep_dir>"`, plus `--extract-images` and any `--start-page`, `--end-page`, `--question-regex`, `--case-study-regex`, `--watermark-min-pages` provided).
    - Confirm outputs exist under `<prep_dir>`:
      - `case_study/` (`cs_XX_<slug>.pdf`)
      - `text_only/` (`qNNN.pdf`)

@@ -12,6 +12,9 @@ import {
 	type ExamTopic,
 	type FlagQuestionRequest,
 	type FlagQuestionResponse,
+	type MockExamQuestionReportItem,
+	type MockExamReport,
+	type MockExamTopicReport,
 	type PaginatedExamsResponse,
 	type QuestionFilter,
 	type QuestionNavItem,
@@ -679,6 +682,143 @@ function buildMockExamSets(
 		});
 	}
 	return sets;
+}
+
+export function mockGetMockExamReport(
+	examId: string,
+	mockExamId: string
+): Promise<MockExamReport> {
+	const baseExam = MOCK_EXAMS.find((item) => item.id === examId);
+	if (!baseExam) {
+		return Promise.reject(new Error(`Exam '${examId}' not found`));
+	}
+
+	const store = readProgressStore();
+	const entry = store[examId] ?? {};
+	const summary = mergeExamWithProgress(baseExam, entry);
+	const topics = buildMockTopics(summary);
+	const allQuestions = buildMockQuestions(summary, topics);
+	const answers = entry.answers ?? {};
+	const flags = new Set<string>();
+
+	const match = /^mock-(\d+)$/.exec(mockExamId);
+	const num = match ? Number(match[1]) : 1;
+	const start = Math.max(0, (num - 1) * 50);
+	const chunk = allQuestions.slice(start, start + 50);
+	if (chunk.length === 0) {
+		return Promise.reject(new Error(`Mock exam '${mockExamId}' not found`));
+	}
+
+	const passingScore = 700;
+	const durationMinutes = 100;
+	const topicLookup = new Map(topics.map((t) => [t.id, t]));
+	const topicMap = new Map<string, MockExamTopicReport>();
+
+	let totalMaxPoints = 0;
+	let earnedPoints = 0;
+	const reportQuestions: MockExamQuestionReportItem[] = chunk.map((q, idx) => {
+		const ans = answers[q.id];
+		const status: QuestionNavStatus = ans
+			? ans.isCorrect
+				? 'correct'
+				: 'incorrect'
+			: 'unanswered';
+		const rowEarned = ans ? ans.earnedPoints : 0;
+		totalMaxPoints += q.maxPoints;
+		earnedPoints += rowEarned;
+
+		const topicMeta = topicLookup.get(q.topicId);
+		const existingTopic = topicMap.get(q.topicId) ?? {
+			id: q.topicId,
+			name: topicMeta?.name ?? q.topicId,
+			nameVi: topicMeta?.nameVi,
+			questionCount: 0,
+			correctCount: 0,
+			earnedPoints: 0,
+			maxPoints: 0,
+			percentage: 0
+		};
+		existingTopic.questionCount += 1;
+		if (status === 'correct') existingTopic.correctCount += 1;
+		existingTopic.earnedPoints += rowEarned;
+		existingTopic.maxPoints += q.maxPoints;
+		topicMap.set(q.topicId, existingTopic);
+
+		return {
+			order: idx + 1,
+			questionId: q.id,
+			questionIndex: q.index,
+			topicId: q.topicId,
+			topicName: topicMeta?.name ?? q.topicId,
+			topicNameVi: topicMeta?.nameVi,
+			status,
+			earnedPoints: rowEarned,
+			maxPoints: q.maxPoints,
+			isFlagged: flags.has(q.id)
+		};
+	});
+
+	const ratio = totalMaxPoints > 0 ? earnedPoints / totalMaxPoints : 0;
+	const percentage = Math.round(ratio * 1000) / 10;
+	const scaledScore = totalMaxPoints > 0 ? Math.round(ratio * 1000) : 0;
+	const passed = totalMaxPoints > 0 && scaledScore >= passingScore;
+
+	let pointsNeededToPass = 0;
+	let questionsNeededToPass = 0;
+	if (!passed && totalMaxPoints > 0) {
+		let minRequiredPoints = totalMaxPoints;
+		for (let pts = 0; pts <= totalMaxPoints; pts += 1) {
+			if (Math.round((pts / totalMaxPoints) * 1000) >= passingScore) {
+				minRequiredPoints = pts;
+				break;
+			}
+		}
+		pointsNeededToPass = Math.max(0, minRequiredPoints - earnedPoints);
+		const gains = reportQuestions
+			.map((q) => Math.max(0, q.maxPoints - q.earnedPoints))
+			.filter((g) => g > 0)
+			.sort((a, b) => b - a);
+		let cumulative = 0;
+		for (const gain of gains) {
+			if (cumulative >= pointsNeededToPass) break;
+			cumulative += gain;
+			questionsNeededToPass += 1;
+		}
+	}
+
+	const topicReports = topics
+		.map((t) => topicMap.get(t.id))
+		.filter((t): t is MockExamTopicReport => Boolean(t))
+		.map((t) => ({
+			...t,
+			percentage:
+				t.maxPoints > 0
+					? Math.round((t.earnedPoints / t.maxPoints) * 1000) / 10
+					: t.questionCount > 0
+						? Math.round((t.correctCount / t.questionCount) * 1000) / 10
+						: 0
+		}));
+
+	return Promise.resolve({
+		examId: summary.id,
+		examCode: summary.code,
+		examTitle: summary.title,
+		mockExamId,
+		title: `${summary.code} Mock Exam ${num}`,
+		titleVi: `Đề thi thử ${summary.code} số ${num}`,
+		durationMinutes,
+		passingScore,
+		totalQuestions: chunk.length,
+		earnedPoints,
+		totalMaxPoints,
+		percentage,
+		scaledScore,
+		passed,
+		pointsNeededToPass,
+		questionsNeededToPass,
+		topics: topicReports,
+		questions: reportQuestions
+	});
 }
 
 export function mockGetExamQuestion(

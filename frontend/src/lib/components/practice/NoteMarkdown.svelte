@@ -17,6 +17,40 @@
 		return /^https?:\/\//i.test(trimmed) ? trimmed : null;
 	}
 
+	function resolveGoogleDriveImageUrl(parsed: URL): string | null {
+		let fileId: string | null = null;
+		const fileMatch = /^\/file\/d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
+		if (fileMatch) {
+			fileId = fileMatch[1];
+		} else if (
+			parsed.pathname === '/open' ||
+			parsed.pathname === '/uc' ||
+			parsed.pathname === '/thumbnail'
+		) {
+			fileId = parsed.searchParams.get('id');
+		}
+		return fileId && /^[a-zA-Z0-9_-]{10,}$/.test(fileId)
+			? `https://lh3.googleusercontent.com/d/${fileId}`
+			: null;
+	}
+
+	function resolveImageUrl(href: string | null | undefined): string | null {
+		const safe = safeHttpUrl(href);
+		if (!safe) return null;
+		try {
+			const parsed = new URL(safe);
+			switch (parsed.hostname.toLowerCase()) {
+				case 'drive.google.com':
+					return resolveGoogleDriveImageUrl(parsed) ?? safe;
+				default:
+					return safe;
+			}
+		} catch {
+			// Fall back to the validated URL when URL parsing fails.
+			return safe;
+		}
+	}
+
 	function decodeEntities(text: string): string {
 		return text
 			.replace(/&amp;/g, '&')
@@ -127,7 +161,7 @@
 				{decodeEntities(getText(token))}
 			{/if}
 		{:else if token.type === 'image'}
-			{@const url = safeHttpUrl(getHref(token))}
+			{@const url = resolveImageUrl(getHref(token))}
 			{#if url}
 				<button
 					type="button"
@@ -138,6 +172,7 @@
 						src={url}
 						alt={getText(token) || 'Note image'}
 						loading="lazy"
+						referrerpolicy="no-referrer"
 						class="max-h-72 max-w-full rounded-lg border border-border bg-bg object-contain"
 					/>
 				</button>
@@ -242,6 +277,7 @@
 			<img
 				src={zoomedImage.src}
 				alt={zoomedImage.alt}
+				referrerpolicy="no-referrer"
 				class="max-h-[90vh] max-w-[92vw] rounded-lg border border-border bg-bg object-contain shadow-2xl"
 			/>
 		</div>

@@ -202,6 +202,11 @@
 			dialogError = 'Image URL must start with http:// or https://';
 			return;
 		}
+		if (/^https?:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\//i.test(url)) {
+			dialogError =
+				'This is a Google Drive folder link. Please paste the share link of an individual image file (/file/d/...).';
+			return;
+		}
 		const before = value.slice(0, savedStart);
 		const after = value.slice(savedEnd);
 		const prefix = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
