@@ -17,6 +17,7 @@
 	import QuestionNotesCard from '#lib/components/practice/QuestionNotesCard.svelte';
 	import RichHtml from '#lib/components/practice/RichHtml.svelte';
 	import { headerState } from '#lib/state/header.svelte';
+	import { splitSeriesNote } from '#lib/utils/series-note';
 	import type {
 		AnswerValue,
 		CaseStudy,
@@ -77,7 +78,9 @@
 	let resettingExam = $state(false);
 	let flagging = $state(false);
 	let showNavigator = $state(false);
+	let showSubmitConfirm = $state(false);
 	let navSearch = $state('');
+	let seriesNoteExpanded = $state(false);
 	let error = $state<string | null>(null);
 
 	let timerEnabled = $state(false);
@@ -155,6 +158,13 @@
 	let nextQuestionIndex = $derived(
 		currentPos >= 0 && currentPos < navItems.length - 1 ? navItems[currentPos + 1].index : null
 	);
+	let isMockExamLastQuestion = $derived(
+		Boolean(activeMockExam) && filterParam === 'all' && nextQuestionIndex === null
+	);
+	let unansweredCountInScope = $derived(
+		navItems.filter((item) => item.status === 'unanswered').length
+	);
+	let flaggedCountInScope = $derived(navItems.filter((item) => item.isFlagged).length);
 
 	let choiceSpec = $derived(
 		currentQuestion &&
@@ -223,6 +233,10 @@
 	let showExplanation = $derived(
 		currentQuestion?.questionType === 'simulation' || currentAnswer !== null
 	);
+	let promptParts = $derived(currentQuestion ? splitSeriesNote(currentQuestion.prompt) : null);
+	let promptViParts = $derived(
+		currentQuestion?.promptVi ? splitSeriesNote(currentQuestion.promptVi) : null
+	);
 
 	let requestToken = 0;
 
@@ -283,6 +297,7 @@
 				timerRunning = false;
 			}
 			currentQuestion = payload.question;
+			seriesNoteExpanded = false;
 			currentCaseStudy = payload.caseStudy ?? null;
 			currentAnswer = payload.answer;
 			currentIndex = payload.currentIndex;
@@ -488,6 +503,27 @@
 		activeMockExam ? 'Reset mock exam' : hasCustomScope ? 'Reset section' : 'Reset exam'
 	);
 
+	async function navigateToMockReport() {
+		if (!activeMockExam) return;
+		showSubmitConfirm = false;
+		const base = resolve('/exams/[id]/mock-exams/[mockExamId]/report', {
+			id: examId,
+			mockExamId: activeMockExam.id
+		});
+		const elapsed = timerEnabled ? Math.max(0, timerDurationSeconds - remainingSeconds) : null;
+		const url = elapsed !== null ? `${base}?elapsed=${elapsed}` : base;
+		await goto(url);
+	}
+
+	function handleSubmitMockExamClick() {
+		if (!activeMockExam) return;
+		if (unansweredCountInScope > 0 || flaggedCountInScope > 0) {
+			showSubmitConfirm = true;
+			return;
+		}
+		void navigateToMockReport();
+	}
+
 	async function handleResetExam() {
 		if (!examId || resettingExam) return;
 		resettingExam = true;
@@ -557,7 +593,10 @@
 
 <svelte:window
 	onkeydown={(e: KeyboardEvent) => {
-		if (e.key === 'Escape' && showNavigator) closeNavigator();
+		if (e.key === 'Escape') {
+			if (showSubmitConfirm) showSubmitConfirm = false;
+			if (showNavigator) closeNavigator();
+		}
 	}}
 />
 
@@ -740,6 +779,13 @@
 						>
 							{questionTypeLabel(currentQuestion.questionType)}
 						</span>
+						{#if promptParts?.note}
+							<span
+								class="rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
+							>
+								Series · No Return
+							</span>
+						{/if}
 					</div>
 
 					<button
@@ -758,13 +804,61 @@
 					</button>
 				</div>
 
+				{#if promptParts?.note}
+					<div
+						role="note"
+						class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-200"
+					>
+						<div class="flex flex-wrap items-start justify-between gap-2">
+							<div class="flex items-start gap-2.5">
+								<span class="mt-0.5 text-sm leading-none text-amber-300" aria-hidden="true">⚠</span>
+								<div class="space-y-0.5">
+									<p class="font-semibold text-amber-300">
+										{headerState.showVi
+											? 'Câu hỏi theo chuỗi — Không thể quay lại (No Return)'
+											: 'Series Question — No Return'}
+									</p>
+									<p class="text-amber-200/85">
+										{headerState.showVi
+											? 'Cùng kịch bản nhưng mỗi câu có một giải pháp riêng — hãy chú ý kỹ phần Solution.'
+											: 'Same scenario, unique proposed solution — pay close attention to the Solution section.'}
+									</p>
+								</div>
+							</div>
+							<button
+								type="button"
+								aria-expanded={seriesNoteExpanded}
+								onclick={() => (seriesNoteExpanded = !seriesNoteExpanded)}
+								class="shrink-0 rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-200 transition-colors hover:bg-amber-500/25"
+							>
+								{seriesNoteExpanded
+									? headerState.showVi
+										? 'Thu gọn'
+										: 'Hide note'
+									: headerState.showVi
+										? 'Xem đầy đủ'
+										: 'Full note'}
+							</button>
+						</div>
+
+						{#if seriesNoteExpanded}
+							<div class="mt-2.5 space-y-2 border-t border-amber-500/25 pt-2.5">
+								<p class="whitespace-pre-line text-amber-100/90">{promptParts.note}</p>
+								{#if headerState.showVi && promptViParts?.note}
+									<p class="whitespace-pre-line text-amber-200/80">{promptViParts.note}</p>
+								{/if}
+							</div>
+						{/if}
+					</div>
+				{/if}
+
 				<RichHtml
-					html={currentQuestion.prompt}
+					html={promptParts?.body ?? currentQuestion.prompt}
 					class="text-sm leading-relaxed text-text sm:text-base"
 				/>
 				{#if headerState.showVi && currentQuestion.promptVi}
 					<RichHtml
-						html={currentQuestion.promptVi}
+						html={promptViParts?.body ?? currentQuestion.promptVi}
 						class="rounded-lg border border-accent/20 bg-accent/5 px-3.5 py-2.5 text-sm leading-relaxed text-accent/90"
 					/>
 				{/if}
@@ -1001,14 +1095,24 @@
 						Previous
 					</button>
 
-					<button
-						type="button"
-						disabled={nextQuestionIndex === null}
-						onclick={() => void goToQuestion(nextQuestionIndex)}
-						class="rounded-lg border border-border bg-bg px-3.5 py-2 text-xs font-medium text-text transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
-					>
-						Next
-					</button>
+					{#if isMockExamLastQuestion}
+						<button
+							type="button"
+							onclick={handleSubmitMockExamClick}
+							class="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent/90"
+						>
+							{headerState.showVi ? 'Nộp bài' : 'Submit Mock Exam'}
+						</button>
+					{:else}
+						<button
+							type="button"
+							disabled={nextQuestionIndex === null}
+							onclick={() => void goToQuestion(nextQuestionIndex)}
+							class="rounded-lg border border-border bg-bg px-3.5 py-2 text-xs font-medium text-text transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
+						>
+							Next
+						</button>
+					{/if}
 				</div>
 			</div>
 
@@ -1145,6 +1249,66 @@
 					</div>
 				{/if}
 			</aside>
+		{/if}
+
+		{#if showSubmitConfirm}
+			<div
+				role="presentation"
+				onclick={() => (showSubmitConfirm = false)}
+				class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+			>
+				<div
+					role="dialog"
+					aria-modal="true"
+					aria-labelledby="submit-mock-confirm-title"
+					tabindex="-1"
+					onclick={(e) => e.stopPropagation()}
+					onkeydown={(e) => e.stopPropagation()}
+					class="w-full max-w-md space-y-4 rounded-xl border border-border bg-surface p-6 shadow-2xl"
+				>
+					<h2 id="submit-mock-confirm-title" class="text-base font-semibold text-text">
+						{headerState.showVi ? 'Xác nhận nộp bài' : 'Submit Mock Exam?'}
+					</h2>
+					<p class="text-sm leading-relaxed text-text-muted">
+						{#if headerState.showVi}
+							{#if unansweredCountInScope > 0 && flaggedCountInScope > 0}
+								Bạn còn <strong class="text-text">{unansweredCountInScope}</strong> câu chưa trả lời và
+								<strong class="text-amber-300">{flaggedCountInScope}</strong> câu đang đánh dấu. Vẫn nộp bài?
+							{:else if unansweredCountInScope > 0}
+								Bạn còn <strong class="text-text">{unansweredCountInScope}</strong> câu chưa trả lời. Vẫn nộp bài?
+							{:else}
+								Bạn còn <strong class="text-amber-300">{flaggedCountInScope}</strong> câu đang đánh dấu. Vẫn nộp bài?
+							{/if}
+						{:else if unansweredCountInScope > 0 && flaggedCountInScope > 0}
+							You still have <strong class="text-text">{unansweredCountInScope}</strong> unanswered
+							question(s) and <strong class="text-amber-300">{flaggedCountInScope}</strong> flagged
+							question(s). Submit anyway?
+						{:else if unansweredCountInScope > 0}
+							You still have <strong class="text-text">{unansweredCountInScope}</strong> unanswered
+							question(s). Submit anyway?
+						{:else}
+							You still have <strong class="text-amber-300">{flaggedCountInScope}</strong> flagged
+							question(s). Submit anyway?
+						{/if}
+					</p>
+					<div class="flex items-center justify-end gap-2.5 pt-2">
+						<button
+							type="button"
+							onclick={() => (showSubmitConfirm = false)}
+							class="rounded-lg border border-border bg-bg px-3.5 py-2 text-xs font-medium text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
+						>
+							{headerState.showVi ? 'Quay lại làm tiếp' : 'Cancel'}
+						</button>
+						<button
+							type="button"
+							onclick={() => void navigateToMockReport()}
+							class="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent/90"
+						>
+							{headerState.showVi ? 'Vẫn nộp bài' : 'Submit anyway'}
+						</button>
+					</div>
+				</div>
+			</div>
 		{/if}
 	{/if}
 </section>

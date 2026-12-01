@@ -5,6 +5,7 @@ import {
 	mockFlagQuestion,
 	mockGetExamOverview,
 	mockGetExamQuestion,
+	mockGetMockExamReport,
 	mockListExams,
 	mockListQuestionNotes,
 	mockResetExamProgress,
@@ -22,6 +23,7 @@ import type {
 	ExamQuestionPayload,
 	FlagQuestionRequest,
 	FlagQuestionResponse,
+	MockExamReport,
 	PaginatedExamsResponse,
 	QuestionFilter,
 	QuestionNote,
@@ -58,6 +60,20 @@ export async function getExamOverview(examId: string): Promise<ExamDetail> {
 		return mockGetExamOverview(examId);
 	}
 	return apiRequest<ExamDetail>(`/exams/${encodeURIComponent(examId)}`);
+}
+
+export async function getMockExamReport(
+	examId: string,
+	mockExamId: string
+): Promise<MockExamReport> {
+	getClientId();
+
+	if (USE_MOCK_API) {
+		return mockGetMockExamReport(examId, mockExamId);
+	}
+	return apiRequest<MockExamReport>(
+		`/exams/${encodeURIComponent(examId)}/mock-exams/${encodeURIComponent(mockExamId)}/report`
+	);
 }
 
 export async function getExamQuestion(

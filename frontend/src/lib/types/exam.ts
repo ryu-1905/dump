@@ -258,6 +258,51 @@ export interface DeleteQuestionNoteResponse {
 	deleted: boolean;
 }
 
+export interface MockExamTopicReport {
+	id: string;
+	name: string;
+	nameVi?: string;
+	questionCount: number;
+	correctCount: number;
+	earnedPoints: number;
+	maxPoints: number;
+	percentage: number;
+}
+
+export interface MockExamQuestionReportItem {
+	order: number;
+	questionId: string;
+	questionIndex: number;
+	topicId: string;
+	topicName: string;
+	topicNameVi?: string;
+	status: QuestionNavStatus;
+	earnedPoints: number;
+	maxPoints: number;
+	isFlagged: boolean;
+}
+
+export interface MockExamReport {
+	examId: string;
+	examCode: string;
+	examTitle: string;
+	mockExamId: string;
+	title: string;
+	titleVi?: string;
+	durationMinutes: number;
+	passingScore: number;
+	totalQuestions: number;
+	earnedPoints: number;
+	totalMaxPoints: number;
+	percentage: number;
+	scaledScore: number;
+	passed: boolean;
+	pointsNeededToPass: number;
+	questionsNeededToPass: number;
+	topics: MockExamTopicReport[];
+	questions: MockExamQuestionReportItem[];
+}
+
 export function getExamStatus(exam: ExamSummary): ExamProgressStatus {
 	if (exam.answeredCount <= 0) return 'not_started';
 	if (exam.answeredCount >= exam.totalQuestions) return 'completed';

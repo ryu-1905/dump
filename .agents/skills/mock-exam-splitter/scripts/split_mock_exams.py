@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import json
 import math
 import os
 import pathlib
 import random
+import re
 import subprocess
 import sys
 from typing import Any
@@ -83,6 +85,25 @@ def run_psql_json(psql_path: str, sql: str) -> Any:
     return json.loads(output)
 
 
+SERIES_PREAMBLE_RE = re.compile(
+    r"^\s*Note:\s*This question is part of a series of questions[\s\S]*?review screen\.\s*",
+    re.IGNORECASE,
+)
+
+
+def detect_series_key(prompt: str) -> str | None:
+    match = SERIES_PREAMBLE_RE.match(prompt or "")
+    if not match:
+        return None
+    body = prompt[match.end() :]
+    scenario = re.split(r"\bSolution\s*:", body, maxsplit=1, flags=re.IGNORECASE)[0]
+    scenario = re.sub(r"\[\[img:[^\]]+\]\]", " ", scenario)
+    lines = [line for line in scenario.splitlines() if not line.lstrip().startswith("|")]
+    normalized = re.sub(r"\s+", " ", " ".join(lines)).strip().lower()
+    prefix = normalized[:120]
+    return hashlib.md5(prefix.encode("utf-8")).hexdigest()[:12]
+
+
 def sql_literal(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
@@ -108,7 +129,7 @@ def fetch_exam_data(psql_path: str, exam_id: str) -> tuple[dict[str, Any], list[
 
     q_sql = (
         f"SELECT COALESCE(json_agg(t ORDER BY t.question_index), '[]'::json) FROM ("
-        f"SELECT id, topic_id, case_study_id, question_index, question_type::text AS question_type, max_points "
+        f"SELECT id, topic_id, case_study_id, question_index, question_type::text AS question_type, max_points, prompt "
         f"FROM questions WHERE exam_id = {eid}"
         f") t;"
     )
@@ -148,32 +169,43 @@ def split_mock_exams(
     duration_minutes: int,
     passing_score: int,
     seed: int,
+    total_questions_in_db: int | None = None,
+    excluded_questions: int = 0,
+    excluded_types: list[str] | None = None,
+    case_studies_per_exam: int = 1,
+    series_per_exam: int = 2,
 ) -> dict[str, Any]:
     rng = random.Random(seed)
     total_questions = len(questions)
-
-    base_cap, extra = divmod(total_questions, num_exams)
-    target_sizes = [base_cap + (1 if i < extra else 0) for i in range(num_exams)]
+    db_total = total_questions_in_db if total_questions_in_db is not None else total_questions + excluded_questions
+    excl_types = excluded_types or []
 
     cs_map = {cs["id"]: cs for cs in case_studies}
     cs_groups: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    series_groups: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
     standalone_questions: list[dict[str, Any]] = []
 
     for q in questions:
         if q["case_study_id"]:
             cs_groups[q["case_study_id"]].append(q)
         else:
-            standalone_questions.append(q)
+            skey = detect_series_key(q.get("prompt", ""))
+            if skey:
+                series_groups[skey].append(q)
+            else:
+                standalone_questions.append(q)
 
-    # Sort each case study's questions by question_index
     for cs_id in cs_groups:
         cs_groups[cs_id].sort(key=lambda x: x["question_index"])
+    for skey in series_groups:
+        series_groups[skey].sort(key=lambda x: x["question_index"])
 
     buckets: list[dict[str, Any]] = [
         {
             "mock_number": i + 1,
-            "target_size": target_sizes[i],
+            "target_size": 0,
             "case_studies": [],
+            "series": [],
             "standalone": [],
             "topic_counts": collections.Counter(),
             "type_counts": collections.Counter(),
@@ -182,42 +214,84 @@ def split_mock_exams(
         for i in range(num_exams)
     ]
 
-    # 1. Assign intact Case Studies first (largest first) to least-filled bucket
-    sorted_cs_ids = sorted(
-        cs_groups.keys(),
-        key=lambda cid: (-len(cs_groups[cid]), cid),
-    )
-    for cid in sorted_cs_ids:
-        qs = cs_groups[cid]
-        # Prefer buckets with enough remaining capacity; fall back to smallest count
-        candidates = [
-            b for b in buckets if b["count"] + len(qs) <= b["target_size"]
-        ]
-        if not candidates:
-            candidates = buckets
-        chosen = min(
-            candidates,
-            key=lambda b: (b["count"], len(b["case_studies"]), b["mock_number"]),
-        )
-        chosen["case_studies"].append(
-            {
-                "id": cid,
-                "title": cs_map.get(cid, {}).get("title", cid),
-                "question_count": len(qs),
-                "questions": qs,
-            }
-        )
-        for q in qs:
-            chosen["topic_counts"][q["topic_id"]] += 1
-            chosen["type_counts"][q["question_type"]] += 1
-        chosen["count"] += len(qs)
+    # 1. Assign intact Case Studies round-robin (100% of CS used, spread <= 1)
+    cs_usage: collections.Counter[str] = collections.Counter()
+    if cs_groups and case_studies_per_exam > 0:
+        sorted_cs_ids = sorted(cs_groups.keys(), key=lambda cid: (-len(cs_groups[cid]), cid))
+        cs_per_exam = min(case_studies_per_exam, len(sorted_cs_ids))
+        total_cs_slots = num_exams * cs_per_exam
+        cs_pool = [sorted_cs_ids[i % len(sorted_cs_ids)] for i in range(total_cs_slots)]
 
-    # 2. Compute 2D targets across all questions (Case Study + Standalone)
-    total_topic = collections.Counter(q["topic_id"] for q in questions)
-    total_type = collections.Counter(q["question_type"] for q in questions)
+        for slot_idx, cid in enumerate(cs_pool):
+            qs = cs_groups[cid]
+            candidates = [
+                b
+                for b in buckets
+                if len(b["case_studies"]) < cs_per_exam
+                and not any(c["id"] == cid for c in b["case_studies"])
+            ]
+            chosen = min(candidates, key=lambda b: (b["count"], len(b["case_studies"]), b["mock_number"]))
+            chosen["case_studies"].append(
+                {
+                    "id": cid,
+                    "title": cs_map.get(cid, {}).get("title", cid),
+                    "question_count": len(qs),
+                    "questions": qs,
+                }
+            )
+            for q in qs:
+                chosen["topic_counts"][q["topic_id"]] += 1
+                chosen["type_counts"][q["question_type"]] += 1
+            chosen["count"] += len(qs)
+            cs_usage[cid] += 1
 
-    target_topic = {t: cnt / num_exams for t, cnt in total_topic.items()}
-    target_type = {qt: cnt / num_exams for qt, cnt in total_type.items()}
+    # 2. Assign intact Yes/No Series round-robin (100% of Series used, spread <= 1)
+    series_usage: collections.Counter[str] = collections.Counter()
+    if series_groups and series_per_exam > 0:
+        sorted_series_ids = sorted(series_groups.keys(), key=lambda sid: (-len(series_groups[sid]), sid))
+        ser_per_exam = min(series_per_exam, len(sorted_series_ids))
+        total_series_slots = num_exams * ser_per_exam
+        series_pool = [sorted_series_ids[i % len(sorted_series_ids)] for i in range(total_series_slots)]
+
+        for sid in series_pool:
+            qs = series_groups[sid]
+            candidates = [
+                b
+                for b in buckets
+                if len(b["series"]) < ser_per_exam
+                and not any(s["id"] == sid for s in b["series"])
+            ]
+            chosen = min(candidates, key=lambda b: (b["count"], len(b["series"]), b["mock_number"]))
+            chosen["series"].append(
+                {
+                    "id": sid,
+                    "question_count": len(qs),
+                    "questions": qs,
+                }
+            )
+            for q in qs:
+                chosen["topic_counts"][q["topic_id"]] += 1
+                chosen["type_counts"][q["question_type"]] += 1
+            chosen["count"] += len(qs)
+            series_usage[sid] += 1
+
+    # 3. Equalize target sizes across all buckets & compute 2D topic/type targets
+    total_slots = sum(b["count"] for b in buckets) + len(standalone_questions)
+    base_cap, extra = divmod(total_slots, num_exams)
+    for i, b in enumerate(buckets):
+        b["target_size"] = base_cap + (1 if i < extra else 0)
+
+    expected_topic_total = collections.Counter()
+    expected_type_total = collections.Counter()
+    for b in buckets:
+        expected_topic_total.update(b["topic_counts"])
+        expected_type_total.update(b["type_counts"])
+    for q in standalone_questions:
+        expected_topic_total[q["topic_id"]] += 1
+        expected_type_total[q["question_type"]] += 1
+
+    target_topic = {t: cnt / num_exams for t, cnt in expected_topic_total.items()}
+    target_type = {qt: cnt / num_exams for qt, cnt in expected_type_total.items()}
 
     # Group standalone questions by (question_type, topic_id), rarest groups first
     grouped_standalone: dict[tuple[str, str], list[dict[str, Any]]] = collections.defaultdict(list)
@@ -232,7 +306,7 @@ def split_mock_exams(
         key=lambda kv: (len(kv[1]), kv[0][0], kv[0][1]),
     )
 
-    # 3. Assign standalone questions using 2D cost minimization
+    # 4. Assign standalone questions using 2D cost minimization (0 overlap, 100% coverage)
     for (qt, t), qs in sorted_groups:
         t_ceil = math.ceil(target_topic[t])
         qt_ceil = math.ceil(target_type[qt])
@@ -259,9 +333,9 @@ def split_mock_exams(
             chosen["type_counts"][qt] += 1
             chosen["count"] += 1
 
-    # 4. Build final sections & verify hard invariants
-    seen_qids: list[str] = []
-    cs_bucket_map: dict[str, set[int]] = collections.defaultdict(set)
+    # 5. Build final sections (Standalone -> Yes/No Series -> Case Study) & verify invariants
+    assigned_standalone_ids: list[str] = []
+    all_assigned_qids: set[str] = set()
     mock_exams: list[dict[str, Any]] = []
 
     for b in buckets:
@@ -278,6 +352,19 @@ def split_mock_exams(
             }
         ]
         all_q_objs = list(standalone_sorted)
+        assigned_standalone_ids.extend(q["id"] for q in standalone_sorted)
+
+        for ser in b["series"]:
+            sections.append(
+                {
+                    "section_type": "series",
+                    "series_id": ser["id"],
+                    "title": f"Yes/No Series ({ser['question_count']} Qs)",
+                    "allow_back_navigation": False,
+                    "question_ids": [q["id"] for q in ser["questions"]],
+                }
+            )
+            all_q_objs.extend(ser["questions"])
 
         for cs in b["case_studies"]:
             sections.append(
@@ -291,10 +378,10 @@ def split_mock_exams(
                 }
             )
             all_q_objs.extend(cs["questions"])
-            cs_bucket_map[cs["id"]].add(b["mock_number"])
 
         qids = [q["id"] for q in all_q_objs]
-        seen_qids.extend(qids)
+        assert len(qids) == len(set(qids)), f"Duplicate question inside mock #{b['mock_number']}"
+        all_assigned_qids.update(qids)
 
         mock_exams.append(
             {
@@ -304,6 +391,8 @@ def split_mock_exams(
                 "passing_score": passing_score,
                 "total_questions": len(all_q_objs),
                 "total_max_points": sum(int(q["max_points"]) for q in all_q_objs),
+                "series_count": len(b["series"]),
+                "series_question_count": sum(s["question_count"] for s in b["series"]),
                 "case_studies": [
                     {
                         "id": cs["id"],
@@ -319,15 +408,24 @@ def split_mock_exams(
             }
         )
 
-    overlap_count = len(seen_qids) - len(set(seen_qids))
-    coverage_count = len(set(seen_qids))
-    split_case_studies = [cid for cid, bset in cs_bucket_map.items() if len(bset) > 1]
-
-    assert overlap_count == 0, f"Overlap detected: {overlap_count} duplicate questions!"
-    assert coverage_count == total_questions, (
-        f"Coverage mismatch: {coverage_count} != {total_questions}"
+    standalone_overlap = len(assigned_standalone_ids) - len(set(assigned_standalone_ids))
+    assert standalone_overlap == 0, f"Standalone overlap detected: {standalone_overlap}"
+    assert len(set(assigned_standalone_ids)) == len(standalone_questions), (
+        f"Standalone coverage mismatch: {len(set(assigned_standalone_ids))} != {len(standalone_questions)}"
     )
-    assert not split_case_studies, f"Case studies split across exams: {split_case_studies}"
+    assert len(all_assigned_qids) == total_questions, (
+        f"Eligible DB coverage mismatch: {len(all_assigned_qids)} != {total_questions}"
+    )
+
+    if cs_groups and case_studies_per_exam > 0:
+        cs_uses = [cs_usage[cid] for cid in cs_groups]
+        assert min(cs_uses) >= 1, f"Unused Case Studies: {[c for c in cs_groups if cs_usage[c] == 0]}"
+        assert max(cs_uses) - min(cs_uses) <= 1, f"Unbalanced Case Study reuse: {dict(cs_usage)}"
+
+    if series_groups and series_per_exam > 0:
+        ser_uses = [series_usage[sid] for sid in series_groups]
+        assert min(ser_uses) >= 1, f"Unused Series groups: {[s for s in series_groups if series_usage[s] == 0]}"
+        assert max(ser_uses) - min(ser_uses) <= 1, f"Unbalanced Series reuse: {dict(series_usage)}"
 
     return {
         "exam_id": exam["id"],
@@ -339,18 +437,27 @@ def split_mock_exams(
             "num_exams": num_exams,
             "duration_minutes": duration_minutes,
             "passing_score": passing_score,
+            "case_studies_per_exam": case_studies_per_exam,
+            "series_per_exam": series_per_exam,
         },
         "verification": {
-            "total_questions_in_db": total_questions,
-            "assigned_unique_questions": coverage_count,
-            "overlap_count": overlap_count,
+            "total_questions_in_db": db_total,
+            "excluded_questions": excluded_questions,
+            "excluded_types": excl_types,
+            "eligible_questions": total_questions,
+            "assigned_unique_questions": len(all_assigned_qids),
+            "standalone_overlap": standalone_overlap,
             "coverage_percent": 100.0,
-            "intact_case_studies": len(cs_groups),
-            "split_case_studies": split_case_studies,
+            "total_case_studies": len(cs_groups),
+            "used_case_studies": sum(1 for cid in cs_groups if cs_usage[cid] > 0),
+            "case_study_usage_range": [min(cs_usage.values()), max(cs_usage.values())] if cs_usage else [0, 0],
+            "total_series_groups": len(series_groups),
+            "used_series_groups": sum(1 for sid in series_groups if series_usage[sid] > 0),
+            "series_usage_range": [min(series_usage.values()), max(series_usage.values())] if series_usage else [0, 0],
             "status": "PASS",
         },
-        "all_types": sorted(total_type.keys()),
-        "all_topics": sorted(total_topic.keys()),
+        "all_types": sorted(expected_type_total.keys()),
+        "all_topics": sorted(expected_topic_total.keys()),
         "mock_exams": mock_exams,
     }
 
@@ -377,18 +484,25 @@ def print_report(result: dict[str, Any]) -> None:
         f"Config: {g['num_exams']} mock exams | {g['duration_minutes']} min | "
         f"Passing {g['passing_score']}/1000 | Seed={g['seed']}"
     )
+    excluded_note = (
+        f", excluded {v['excluded_questions']} [{', '.join(v['excluded_types'])}] of {v['total_questions_in_db']} total"
+        if v.get("excluded_questions", 0) > 0
+        else ""
+    )
     print(
-        f"Verification [{v['status']}]: {v['assigned_unique_questions']}/{v['total_questions_in_db']} "
-        f"questions ({v['coverage_percent']:.1f}%), overlap={v['overlap_count']}, "
-        f"intact_case_studies={v['intact_case_studies']}"
+        f"Verification [{v['status']}]: {v['assigned_unique_questions']}/{v['eligible_questions']} "
+        f"eligible questions ({v['coverage_percent']:.1f}%{excluded_note}), standalone_overlap={v['standalone_overlap']}, "
+        f"case_studies={v['used_case_studies']}/{v['total_case_studies']} (uses {v['case_study_usage_range'][0]}..{v['case_study_usage_range'][1]}), "
+        f"series={v['used_series_groups']}/{v['total_series_groups']} (uses {v['series_usage_range'][0]}..{v['series_usage_range'][1]})"
     )
 
     print("\n=== Mock Exams Summary ===")
-    print(f"{'Mock':<6} | {'Qs':>3} | {'Pts':>3} | {'Case Studies'}")
-    print("-" * 72)
+    print(f"{'Mock':<6} | {'Qs':>3} | {'Pts':>3} | {'Series':<10} | {'Case Studies'}")
+    print("-" * 82)
     for m in exams:
         cs_str = ", ".join(f"{c['title']} ({c['question_count']})" for c in m["case_studies"]) or "None"
-        print(f"#{m['mock_number']:<5} | {m['total_questions']:>3} | {m['total_max_points']:>3} | {cs_str}")
+        ser_str = f"{m['series_count']} ({m['series_question_count']} Qs)"
+        print(f"#{m['mock_number']:<5} | {m['total_questions']:>3} | {m['total_max_points']:>3} | {ser_str:<10} | {cs_str}")
 
     print_matrix("Question Type Distribution", result["all_types"], exams, "type_counts")
     print_matrix("Topic Distribution", result["all_topics"], exams, "topic_counts")
@@ -397,10 +511,16 @@ def print_report(result: dict[str, Any]) -> None:
 def render_sql_seed(result: dict[str, Any]) -> str:
     exam_id = result["exam_id"]
     exam_code = result["exam_code"]
+    v = result["verification"]
+    excl_comment = (
+        f", Excluded={v['excluded_questions']} ({', '.join(v['excluded_types'])})"
+        if v.get("excluded_questions", 0) > 0
+        else ""
+    )
     lines: list[str] = [
         f"-- Auto-generated mock exams seed for {exam_code} ({exam_id})",
         f"-- Seed={result['generated_with']['seed']}, Mock Exams={len(result['mock_exams'])}, "
-        f"Questions={result['verification']['assigned_unique_questions']}",
+        f"Questions={v['assigned_unique_questions']}{excl_comment}",
         "",
         "BEGIN;",
         "",
@@ -453,6 +573,28 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--duration-minutes", type=int, default=100, help="Mock exam duration in minutes")
     parser.add_argument("--passing-score", type=int, default=700, help="Passing score on 1-1000 scale")
     parser.add_argument("--seed", type=int, default=42, help="Deterministic random seed (default: 42)")
+    parser.add_argument(
+        "--exclude-types",
+        default="simulation",
+        help="Comma-separated question_type values to exclude from mock exams (default: simulation)",
+    )
+    parser.add_argument(
+        "--include-simulation",
+        action="store_true",
+        help="Include simulation questions in mock exams (overrides --exclude-types)",
+    )
+    parser.add_argument(
+        "--case-studies-per-exam",
+        type=int,
+        default=1,
+        help="Intact Case Studies per mock exam, reused round-robin if needed (default: 1)",
+    )
+    parser.add_argument(
+        "--series-per-exam",
+        type=int,
+        default=2,
+        help="Intact Yes/No Series groups per mock exam, reused round-robin if needed (default: 2)",
+    )
     parser.add_argument("--output-json", default=None, help="Optional path to write JSON output")
     parser.add_argument("--output-sql", default=None, help="Optional path to write idempotent PostgreSQL seed SQL")
     return parser.parse_args()
@@ -468,8 +610,20 @@ def main() -> int:
     psql_path = os.environ.get("PG_PSQL", DEFAULT_PSQL)
 
     exam, case_studies, questions = fetch_exam_data(psql_path, args.exam_id)
+    exclude_types = (
+        set()
+        if args.include_simulation
+        else {t.strip() for t in args.exclude_types.split(",") if t.strip()}
+    )
+    eligible_questions = [q for q in questions if q["question_type"] not in exclude_types]
+    excluded_count = len(questions) - len(eligible_questions)
+    if not eligible_questions:
+        raise ValueError(
+            f"Exam '{args.exam_id}' has 0 eligible questions after excluding {sorted(exclude_types)}."
+        )
+
     num_exams = choose_num_exams(
-        total_questions=len(questions),
+        total_questions=len(eligible_questions),
         num_case_studies=len(case_studies),
         min_q=args.min_questions,
         max_q=args.max_questions,
@@ -479,11 +633,16 @@ def main() -> int:
     result = split_mock_exams(
         exam=exam,
         case_studies=case_studies,
-        questions=questions,
+        questions=eligible_questions,
         num_exams=num_exams,
         duration_minutes=args.duration_minutes,
         passing_score=args.passing_score,
         seed=args.seed,
+        total_questions_in_db=len(questions),
+        excluded_questions=excluded_count,
+        excluded_types=sorted(exclude_types),
+        case_studies_per_exam=args.case_studies_per_exam,
+        series_per_exam=args.series_per_exam,
     )
 
     print_report(result)

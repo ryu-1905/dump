@@ -10,10 +10,10 @@ use crate::{
         DeleteQuestionNoteResponse, DragDropSpec, ExamAnswerRecord, ExamCaseStudySummary,
         ExamDetail, ExamMockExamSummary, ExamQuestion, ExamQuestionPayload,
         ExamQuestionTypeSummary, ExamSummary, ExamTopic, FlagQuestionRequest,
-        FlagQuestionResponse, HotspotSpec, NormalizedExamListParams, PaginatedExamsResponse,
-        QuestionFilter, QuestionImage, QuestionNavItem, QuestionNavStatus, QuestionNote,
-        QuestionType, ResetExamResponse, ResetQuestionResponse, SubmitAnswerRequest,
-        VoteNoteResponse,
+        FlagQuestionResponse, HotspotSpec, MockExamQuestionReportItem, MockExamReport,
+        MockExamTopicReport, NormalizedExamListParams, PaginatedExamsResponse, QuestionFilter,
+        QuestionImage, QuestionNavItem, QuestionNavStatus, QuestionNote, QuestionType,
+        ResetExamResponse, ResetQuestionResponse, SubmitAnswerRequest, VoteNoteResponse,
     },
 };
 
@@ -1765,6 +1765,267 @@ pub async fn sync_client_id(
     Ok(ClientInfoResponse {
         client_id: target_client_id.to_string(),
     })
+}
+
+#[derive(Debug, FromRow)]
+struct MockExamReportHeaderRow {
+    exam_id: String,
+    exam_code: String,
+    exam_title: String,
+    mock_exam_id: String,
+    title: String,
+    title_vi: Option<String>,
+    duration_minutes: i16,
+    passing_score: i16,
+}
+
+#[derive(Debug, FromRow)]
+struct MockExamReportQuestionRow {
+    question_id: String,
+    question_index: i32,
+    max_points: i16,
+    topic_id: String,
+    topic_name: String,
+    topic_name_vi: Option<String>,
+    topic_sort_order: i32,
+    earned_points: Option<i16>,
+    is_correct: Option<bool>,
+    is_flagged: bool,
+}
+
+const GET_MOCK_EXAM_REPORT_HEADER_SQL: &str = r#"
+SELECT
+    e.id AS exam_id,
+    e.code AS exam_code,
+    e.title AS exam_title,
+    me.id AS mock_exam_id,
+    me.title,
+    me.title_vi,
+    me.duration_minutes,
+    me.passing_score
+FROM exams e
+INNER JOIN mock_exams me
+    ON me.exam_id = e.id
+WHERE e.id = $1 AND me.id = $2
+"#;
+
+const GET_MOCK_EXAM_REPORT_QUESTIONS_SQL: &str = r#"
+SELECT
+    q.id AS question_id,
+    q.question_index,
+    q.max_points,
+    t.id AS topic_id,
+    t.name AS topic_name,
+    t.name_vi AS topic_name_vi,
+    t.sort_order AS topic_sort_order,
+    ca.earned_points,
+    ca.is_correct,
+    (cf.question_id IS NOT NULL) AS is_flagged
+FROM mock_exam_questions meq
+INNER JOIN questions q
+    ON q.exam_id = meq.exam_id
+   AND q.id = meq.question_id
+INNER JOIN topics t
+    ON t.exam_id = q.exam_id
+   AND t.id = q.topic_id
+LEFT JOIN client_answers ca
+    ON ca.question_id = q.id
+   AND $3::text IS NOT NULL
+   AND ca.client_id = $3::text
+LEFT JOIN client_question_flags cf
+    ON cf.question_id = q.id
+   AND $3::text IS NOT NULL
+   AND cf.client_id = $3::text
+WHERE meq.exam_id = $1 AND meq.mock_exam_id = $2
+ORDER BY meq.sort_order ASC, q.question_index ASC
+"#;
+
+fn round_one_decimal(value: f64) -> f64 {
+    (value * 10.0).round() / 10.0
+}
+
+/// Computes score metrics, topic breakdown, and per-question review items for a mock exam.
+fn build_mock_exam_report(
+    header: MockExamReportHeaderRow,
+    rows: Vec<MockExamReportQuestionRow>,
+) -> MockExamReport {
+    let total_questions = rows.len() as i64;
+    let total_max_points: i64 = rows.iter().map(|r| i64::from(r.max_points)).sum();
+    let earned_points: i64 = rows
+        .iter()
+        .map(|r| i64::from(r.earned_points.unwrap_or(0)))
+        .sum();
+
+    let (percentage, scaled_score) = if total_max_points > 0 {
+        let ratio = earned_points as f64 / total_max_points as f64;
+        (
+            round_one_decimal(ratio * 100.0),
+            (ratio * 1000.0).round() as i32,
+        )
+    } else {
+        (0.0, 0)
+    };
+
+    let passing_target = i32::from(header.passing_score);
+    let passed = total_max_points > 0 && scaled_score >= passing_target;
+
+    let (points_needed_to_pass, questions_needed_to_pass) = if passed || total_max_points <= 0 {
+        (0, 0)
+    } else {
+        let min_required_points = (0..=total_max_points)
+            .find(|&pts| ((pts as f64 / total_max_points as f64) * 1000.0).round() as i32 >= passing_target)
+            .unwrap_or(total_max_points);
+        let points_needed = (min_required_points - earned_points).max(0);
+
+        let mut remaining_gains: Vec<i64> = rows
+            .iter()
+            .map(|r| (i64::from(r.max_points) - i64::from(r.earned_points.unwrap_or(0))).max(0))
+            .filter(|&gain| gain > 0)
+            .collect();
+        remaining_gains.sort_unstable_by(|a, b| b.cmp(a));
+
+        let mut cumulative = 0_i64;
+        let mut questions_needed = 0_i64;
+        for gain in remaining_gains {
+            if cumulative >= points_needed {
+                break;
+            }
+            cumulative += gain;
+            questions_needed += 1;
+        }
+        (points_needed, questions_needed)
+    };
+
+    #[derive(Clone)]
+    struct TopicAcc {
+        sort_order: i32,
+        id: String,
+        name: String,
+        name_vi: Option<String>,
+        question_count: i64,
+        correct_count: i64,
+        earned_points: i64,
+        max_points: i64,
+    }
+
+    let mut topic_map: HashMap<String, TopicAcc> = HashMap::new();
+    let mut questions = Vec::with_capacity(rows.len());
+
+    for (idx, row) in rows.into_iter().enumerate() {
+        let status = match row.is_correct {
+            Some(true) => QuestionNavStatus::Correct,
+            Some(false) => QuestionNavStatus::Incorrect,
+            None => QuestionNavStatus::Unanswered,
+        };
+        let row_earned = row.earned_points.unwrap_or(0);
+
+        let entry = topic_map
+            .entry(row.topic_id.clone())
+            .or_insert_with(|| TopicAcc {
+                sort_order: row.topic_sort_order,
+                id: row.topic_id.clone(),
+                name: row.topic_name.clone(),
+                name_vi: row.topic_name_vi.clone(),
+                question_count: 0,
+                correct_count: 0,
+                earned_points: 0,
+                max_points: 0,
+            });
+        entry.question_count += 1;
+        if matches!(status, QuestionNavStatus::Correct) {
+            entry.correct_count += 1;
+        }
+        entry.earned_points += i64::from(row_earned);
+        entry.max_points += i64::from(row.max_points);
+
+        questions.push(MockExamQuestionReportItem {
+            order: (idx + 1) as i32,
+            question_id: row.question_id,
+            question_index: row.question_index,
+            topic_id: row.topic_id,
+            topic_name: row.topic_name,
+            topic_name_vi: row.topic_name_vi,
+            status,
+            earned_points: row_earned,
+            max_points: row.max_points,
+            is_flagged: row.is_flagged,
+        });
+    }
+
+    let mut topic_accs: Vec<TopicAcc> = topic_map.into_values().collect();
+    topic_accs.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then_with(|| a.id.cmp(&b.id)));
+
+    let topics = topic_accs
+        .into_iter()
+        .map(|acc| {
+            let topic_pct = if acc.max_points > 0 {
+                round_one_decimal((acc.earned_points as f64 / acc.max_points as f64) * 100.0)
+            } else if acc.question_count > 0 {
+                round_one_decimal((acc.correct_count as f64 / acc.question_count as f64) * 100.0)
+            } else {
+                0.0
+            };
+            MockExamTopicReport {
+                id: acc.id,
+                name: acc.name,
+                name_vi: acc.name_vi,
+                question_count: acc.question_count,
+                correct_count: acc.correct_count,
+                earned_points: acc.earned_points,
+                max_points: acc.max_points,
+                percentage: topic_pct,
+            }
+        })
+        .collect();
+
+    MockExamReport {
+        exam_id: header.exam_id,
+        exam_code: header.exam_code,
+        exam_title: header.exam_title,
+        mock_exam_id: header.mock_exam_id,
+        title: header.title,
+        title_vi: header.title_vi,
+        duration_minutes: header.duration_minutes,
+        passing_score: header.passing_score,
+        total_questions,
+        earned_points,
+        total_max_points,
+        percentage,
+        scaled_score,
+        passed,
+        points_needed_to_pass,
+        questions_needed_to_pass,
+        topics,
+        questions,
+    }
+}
+
+/// Computes the score report for a mock exam from current client answers and flags.
+pub async fn get_mock_exam_report(
+    pool: &PgPool,
+    exam_id: &str,
+    mock_exam_id: &str,
+    client_id: Option<&str>,
+) -> Result<MockExamReport, AppError> {
+    let header: MockExamReportHeaderRow = sqlx::query_as(GET_MOCK_EXAM_REPORT_HEADER_SQL)
+        .bind(exam_id)
+        .bind(mock_exam_id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "mock exam '{mock_exam_id}' not found in exam '{exam_id}'"
+            ))
+        })?;
+
+    let rows: Vec<MockExamReportQuestionRow> = sqlx::query_as(GET_MOCK_EXAM_REPORT_QUESTIONS_SQL)
+        .bind(exam_id)
+        .bind(mock_exam_id)
+        .bind(client_id)
+        .fetch_all(pool)
+        .await?;
+
+    Ok(build_mock_exam_report(header, rows))
 }
 
 #[cfg(test)]

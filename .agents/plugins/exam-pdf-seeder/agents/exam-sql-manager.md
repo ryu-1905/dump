@@ -17,7 +17,7 @@ You are the **Phase 6 Manager (`SQL Lead`)**. You orchestrate **100% AI SQL gene
 
 ## Filename & Foreign-Key Ordering Control
 
-Assign deterministic, zero-padded filenames inside `<output_sql_dir>` so Phase 7 can execute them in strict FK order:
+Assign deterministic, zero-padded filenames inside `<output_sql_dir>` (defaults to `<output_dir>/sql`, i.e., `<pdf_dir>/<pdf_stem>/sql`) so Phase 7 can execute them in strict FK order:
 1. `01_exam_and_topics.sql` — `exams` + `topics` upsert (generated from Batch 0 `case_studies.json`).
 2. `02_case_studies.sql` — `case_studies` upserts (generated from Batch 0 `case_studies.json` whenever `case_studies` is non-empty; skip if `[]`).
 3. `03_...sql`, `04_...sql`, ... — `questions` upserts (zero-padded sequence + question range, e.g., `03_questions_batch_01_q001_010.sql`).

@@ -10,7 +10,7 @@ use crate::{
     models::exam::{
         ClientInfoResponse, CreateQuestionNoteRequest, DeleteQuestionNoteResponse,
         ExamAnswerRecord, ExamDetail, ExamListQuery, ExamQuestionPayload, ExamQuestionQuery,
-        FlagQuestionRequest, FlagQuestionResponse, NormalizedExamListParams,
+        FlagQuestionRequest, FlagQuestionResponse, MockExamReport, NormalizedExamListParams,
         PaginatedExamsResponse, QuestionFilter, QuestionNote, QuestionType, RenameClientRequest,
         ResetExamQuery, ResetExamResponse, ResetQuestionResponse, SubmitAnswerRequest,
         SyncClientRequest, UpdateQuestionNoteRequest, VoteNoteRequest, VoteNoteResponse,
@@ -398,11 +398,28 @@ async fn sync_client_handler(
     Ok(Json(info))
 }
 
+/// `GET /api/exams/{id}/mock-exams/{mock_exam_id}/report` — computes the score report for a mock exam.
+async fn get_mock_exam_report_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((exam_id, mock_exam_id)): Path<(String, String)>,
+) -> Result<Json<MockExamReport>, AppError> {
+    let client_id = parse_optional_client_id(&headers)?;
+    let report =
+        exam_repo::get_mock_exam_report(&state.pool, &exam_id, &mock_exam_id, client_id.as_deref())
+            .await?;
+    Ok(Json(report))
+}
+
 /// Sub-router mounted under `/api`.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/exams", get(list_exams_handler))
         .route("/exams/{id}", get(get_exam_overview_handler))
+        .route(
+            "/exams/{id}/mock-exams/{mock_exam_id}/report",
+            get(get_mock_exam_report_handler),
+        )
         .route("/exams/{id}/questions", get(get_exam_question_handler))
         .route(
             "/exams/{id}/answers",

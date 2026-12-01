@@ -35,6 +35,10 @@ frontend/
     │   └── exams/
     │       └── [id]/
     │           ├── +page.svelte    # Exam Overview: stats, Topics list, Start/Continue links
+    │           ├── mock-exams/
+    │           │   └── [mockExamId]/
+    │           │       └── report/
+    │           │           └── +page.svelte # Mock Exam Score Report: PASS/FAIL, topic breakdown, question review
     │           └── practice/
     │               └── +page.svelte # Practice: URL-driven (?q= & ?topic=), instant check, keywords
     └── lib/
@@ -88,6 +92,7 @@ flowchart LR
    - Navigating (`Previous`, `Next`, or the **Question Navigator** drawer with live numeric search/jump) updates `?q=` via `goto(...)`, triggering `getExamQuestion(...)` to fetch that single question and persist `lastQuestionIndex`.
    - Selecting an answer updates local selection; for `multiple_choice`, the UI enforces selecting **exactly** `requiredCount` options (locking unselected options once the limit is reached and disabling **Check Answer** until the exact count is selected). Clicking **Check Answer** calls `submitExamAnswer(...)` across all gradable question types (`single_choice`, `multiple_choice`, `hotspot`, `drag_drop`) and reveals correctness, partial credit (`earnedPoints / maxPoints`), explanation, and **Keywords** (`simulation` reveals Solution Steps by default).
    - **Trusted Exam HTML:** Question prompts, answer choices/labels, explanations, and Case Study sections render HTML via `RichHtml.svelte` (with automatic `whitespace-pre-line` fallback for plain-text `\n` strings and click-to-zoom image lightbox). User-generated Community Notes (`QuestionNotesCard.svelte`) never use `{@html}`; instead they use `MarkdownNoteEditor.svelte` (selection-aware formatting toolbar + `Write`/`Preview` tabs) and `NoteMarkdown.svelte` (`marked.lexer` AST rendered purely with Svelte elements).
+4. **Mock Exam Score Report (`/exams/[id]/mock-exams/[mockExamId]/report`):** Reached via the **Submit Mock Exam** button on the last question of a mock exam (with confirmation modal if unanswered or flagged questions remain). Calls `getMockExamReport(id, mockExamId)` (`GET /api/exams/:id/mock-exams/:mockExamId/report`) to display PASS/FAIL status, scaled score, raw points, questions needed to pass (when failed), optional elapsed time (`?elapsed=<seconds>`), topic breakdown bars, and a filterable question-by-question review list that opens any question in a new tab.
 
 ### State Management & Browser Storage
 - **Component & Cross-Route State:** Uses Svelte 5 runes (`$state`, `$derived`, `$effect`). Shared header state (`examCode`, `showVi`) lives in `src/lib/state/header.svelte.ts`.

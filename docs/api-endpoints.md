@@ -311,6 +311,65 @@ Shared per-question study notes visible to all users; each user can create multi
 
 ---
 
+### 8. Mock Exam Score Report
+
+Computes the score report on the fly for a mock exam from current `client_answers` and `client_question_flags`.
+
+- **Method & Path:** `GET /api/exams/:id/mock-exams/:mockExamId/report`
+- **Path Parameters:**
+  - `id`: Exam identifier (e.g. `mb-330`).
+  - `mockExamId`: Mock exam identifier (e.g. `mock-1`).
+- **Response (`200 OK` — `MockExamReport`):**
+
+```json
+{
+  "examId": "mb-330",
+  "examCode": "MB-330",
+  "examTitle": "Microsoft Dynamics 365 Supply Chain Management",
+  "mockExamId": "mock-1",
+  "title": "MB-330 Mock Exam 1",
+  "titleVi": "Đề thi thử MB-330 số 1",
+  "durationMinutes": 100,
+  "passingScore": 700,
+  "totalQuestions": 50,
+  "earnedPoints": 34,
+  "totalMaxPoints": 50,
+  "percentage": 68.0,
+  "scaledScore": 680,
+  "passed": false,
+  "pointsNeededToPass": 1,
+  "questionsNeededToPass": 1,
+  "topics": [
+    {
+      "id": "pim",
+      "name": "Implement Product Information Management",
+      "nameVi": "Triển khai quản lý thông tin sản phẩm",
+      "questionCount": 12,
+      "correctCount": 9,
+      "earnedPoints": 9,
+      "maxPoints": 12,
+      "percentage": 75.0
+    }
+  ],
+  "questions": [
+    {
+      "order": 1,
+      "questionId": "mb-330-q-1",
+      "questionIndex": 1,
+      "topicId": "pim",
+      "topicName": "Implement Product Information Management",
+      "topicNameVi": "Triển khai quản lý thông tin sản phẩm",
+      "status": "correct",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "isFlagged": false
+    }
+  ]
+}
+```
+
+---
+
 ## Error Responses
 
 Non-2xx responses (e.g. `400 Bad Request`, `404 Not Found`, `409 Conflict`, `500 Internal Server Error`) are surfaced by `apiRequest` in `frontend/src/lib/api/client.ts` using the JSON `{ "error": "..." }` message or HTTP status.
