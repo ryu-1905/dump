@@ -60,5 +60,6 @@ npx @sveltejs/mcp svelte-autofixer ./Component.svelte --svelte-version 4
 ## Workflow
 
 1. **Uncertain about syntax?** Run `list-sections` then `get-documentation` for relevant topics
-2. **Reviewing/debugging?** Run `svelte-autofixer` on the code to detect issues
-3. **Always validate** - Run `svelte-autofixer` before finalizing any Svelte component
+2. **Prioritize latest Svelte 5 (5.57+) & SvelteKit 3 features:** prefer runes (`$state`, `$state.raw`, `$derived`, `$props`, `$effect`), `{@attach ...}`, `{#snippet ...}`, `createContext`, `<svelte:window on...>` / `<svelte:document on...>` over `onMount`/`onDestroy`, and SvelteKit 3 `$app/state`, `$app/paths` (`resolve`), `$app/env/public` / `$app/env/private`
+3. **Reviewing/debugging?** Run `svelte-autofixer` with the exact Svelte version from `frontend/package.json` to detect issues
+4. **Always validate** - Run `svelte-autofixer` before finalizing any Svelte component

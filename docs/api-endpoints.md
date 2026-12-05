@@ -1,19 +1,19 @@
 # Backend API Endpoints Specification
 
-This document defines the HTTP + JSON contract expected by the SvelteKit frontend (`frontend/src/lib/api/exams.ts` and `frontend/src/lib/types/exam.ts`) for the Rust + PostgreSQL backend.
+This document defines the HTTP + JSON contract expected by the SvelteKit frontend (`frontend/src/lib/api/` and `frontend/src/lib/types/`) for the Rust + PostgreSQL backend.
 
 ## Base Configuration
 
-- **Base URL:** Configured via `PUBLIC_API_BASE_URL` in `.env` (default: `http://localhost:8080/api`). Endpoint paths below are relative to this base URL (e.g. `/exams`, `/exams/:id`).
+- **Base URL:** Configured via `PUBLIC_API_BASE_URL` in `.env` (default: `http://localhost:8080`, **no `/api` prefix**). Endpoint paths below are relative to this base URL (e.g. `/exams`, `/exam/:id`).
 - **Mock Toggle:** Set `PUBLIC_TEST_FLAG=N` in `.env` to switch the frontend from mock data to these real backend endpoints (`Y` for mock mode).
-- **CORS:** Configured via `CORS_ORIGIN` in `.env` (comma-separated origins, default `http://localhost:5173`; e.g. `https://dump.ryu.mooo.com` in production), allowing methods `GET, POST, PUT, DELETE, OPTIONS` and headers `Content-Type, X-Client-Id`.
+- **CORS:** Configured via bracketed `CORS_ORIGIN` in `.env` (e.g. `[http://localhost:5173]` or `[https://dump.ryu.mooo.com]`), allowing methods `GET, POST, PUT, PATCH, DELETE, OPTIONS` and headers `Content-Type, X-Client-Id`.
 
 ## Common Request Headers
 
 | Header | Required | Description |
 | :--- | :--- | :--- |
-| `Content-Type` | Yes (on `POST`) | `application/json` |
-| `X-Client-Id` | Recommended | Client identifier (`3–64` chars: `[a-zA-Z0-9_-]`, UUID v4 auto-generated on first load in `localStorage` key `dump_client_id`, editable via UI) used to isolate and persist user progress per `(client_id, exam_id)`. |
+| `Content-Type` | Yes (on `POST`, `PUT`, `PATCH`) | `application/json` |
+| `X-Client-Id` | Required (except `/health`, `/client/register`, `GET /image/:id`) | Client identifier (`3–64` ASCII chars: `[a-zA-Z0-9_-]`, provisioned via `POST /client/register` on first visit and stored in `localStorage` key `dump_client_id`) used to isolate and persist user progress per `(client_id, exam_id)`. |
 
 ---
 
@@ -23,13 +23,13 @@ This document defines the HTTP + JSON contract expected by the SvelteKit fronten
 
 Returns a paginated list of exam summaries with the client's current progress.
 
-- **Method & Path:** `GET /api/exams`
+- **Method & Path:** `GET /exams` (`totalQuestions` excludes non-gradable `simulation` questions)
 - **Query Parameters:**
 
 | Param | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `page` | integer (`>= 1`) | `1` | Page number (1-based). |
-| `limit` | integer (`>= 1`) | `6` | Items per page. |
+| `limit` | integer (`1..100`) | `6` | Items per page. |
 | `q` | string | `""` | Case-insensitive search across `code`, `title`, and `vendor`. |
 | `status` | string | omitted (`all`) | Filter by progress: `in_progress`, `not_started`, or `completed`. |
 
@@ -62,7 +62,7 @@ Returns a paginated list of exam summaries with the client's current progress.
 
 Returns full metadata and per-topic progress for a single exam without loading the questions array.
 
-- **Method & Path:** `GET /api/exams/:id`
+- **Method & Path:** `GET /exam/:id`
 - **Path Parameters:**
   - `id`: Exam identifier (e.g. `mb-330`).
 - **Response (`200 OK` — `ExamDetail`):**
@@ -77,13 +77,14 @@ Returns full metadata and per-topic progress for a single exam without loading t
   "answeredCount": 42,
   "lastQuestionIndex": 43,
   "updatedAt": "2026-11-20",
-  "description": "Practice questions covering product information, inventory control, procurement, sales, and warehouse management in Dynamics 365 Supply Chain Management.",
-  "descriptionVi": "Bộ câu hỏi luyện tập về quản lý thông tin sản phẩm, kiểm soát tồn kho, mua hàng, bán hàng và quản lý kho trong Dynamics 365 Supply Chain Management.",
+  "description": {
+    "en": "Practice questions covering product information, inventory control, procurement, sales, and warehouse management in Dynamics 365 Supply Chain Management.",
+    "vi": "Bộ câu hỏi luyện tập về quản lý thông tin sản phẩm, kiểm soát tồn kho, mua hàng, bán hàng và quản lý kho trong Dynamics 365 Supply Chain Management."
+  },
   "topics": [
     {
       "id": "pim",
-      "name": "Implement Product Information Management",
-      "nameVi": "Triển khai quản lý thông tin sản phẩm",
+      "name": { "en": "Implement Product Information Management", "vi": "Triển khai quản lý thông tin sản phẩm" },
       "questionCount": 30,
       "answeredCount": 30,
       "startQuestionIndex": 1,
@@ -91,8 +92,7 @@ Returns full metadata and per-topic progress for a single exam without loading t
     },
     {
       "id": "inv",
-      "name": "Implement Inventory Management",
-      "nameVi": "Triển khai quản lý tồn kho",
+      "name": { "en": "Implement Inventory Management", "vi": "Triển khai quản lý tồn kho" },
       "questionCount": 35,
       "answeredCount": 12,
       "startQuestionIndex": 31,
@@ -111,8 +111,7 @@ Returns full metadata and per-topic progress for a single exam without loading t
   "caseStudies": [
     {
       "id": "trey-research",
-      "title": "Trey Research",
-      "titleVi": "Trey Research",
+      "title": { "en": "Trey Research", "vi": "Trey Research" },
       "questionCount": 12,
       "answeredCount": 0,
       "startQuestionIndex": 101,
@@ -122,8 +121,7 @@ Returns full metadata and per-topic progress for a single exam without loading t
   "mockExams": [
     {
       "id": "mock-1",
-      "title": "MB-330 Mock Exam 1",
-      "titleVi": "Đề thi thử MB-330 số 1",
+      "title": { "en": "MB-330 Mock Exam 1", "vi": "Đề thi thử MB-330 số 1" },
       "durationMinutes": 100,
       "passingScore": 700,
       "questionCount": 58,
@@ -141,23 +139,21 @@ Returns full metadata and per-topic progress for a single exam without loading t
 
 ### 3. Get Single Question for Practice
 
-Loads one question by its actual exam question number (`q`), optionally scoped to a topic (`topic`), and **records that question as `lastQuestionIndex`** for the client.
+Loads one question by its actual exam question number (`q`), optionally scoped by `mode`/`id` and filtered by `filter`. When both `mode` and `filter` are `all` (omitted), it also **records that question as `lastQuestionIndex`** for the client.
 
-- **Method & Path:** `GET /api/exams/:id/questions`
+- **Method & Path:** `GET /exam/:id/questions`
 - **Path Parameters:**
   - `id`: Exam identifier (e.g. `mb-330`).
 - **Query Parameters:**
 
 | Param | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `q` | integer | `lastQuestionIndex` or first question in scope | Actual 1-based exam question number (`question.index`, e.g. `31`–`65` for topic `inv`). |
-| `topic` | string | omitted | Optional `topicId` to filter the navigator and Next/Previous scope to one topic. |
-| `case_study` | string | omitted | Optional `caseStudyId` to filter to one Case Study, or `__any__` to filter to all questions belonging to any Case Study. |
-| `question_type` | string | omitted | Optional `questionType` filter (`single_choice`, `multiple_choice`, `hotspot`, `drag_drop`, `simulation`). |
-| `mock_exam` | string | omitted | Optional `mockExamId` (e.g. `mock-1`) to scope questions to a fixed mock exam set ordered by `mock_exam_questions.sort_order`. |
+| `q` | integer | `lastQuestionIndex` (in `mode=all&filter=all`) or first question in scope | Actual 1-based exam question number (`question.index`, e.g. `31`–`65` for topic `inv`). |
+| `mode` | string | omitted (`all`) | Optional mutually-exclusive practice scope: `all`, `topic`, `case_study`, `question_type`, or `mock`. |
+| `id` | string | omitted | Scope target identifier required for `topic` (`topicId`), `question_type` (`single_choice` \| `multiple_choice` \| `hotspot` \| `drag_drop` \| `simulation`), `mock` (`mockExamId`), and optional for `case_study` (omit for all Case Studies, or pass `caseStudyId`). |
 | `filter` | string | omitted (`all`) | Optional scope filter: `all`, `wrong` (previously answered incorrectly), or `flagged` (marked for review). |
 
-- **Side Effect:** Updates `last_question_index = question.index` in PostgreSQL for `(client_id, exam_id)`.
+- **Side Effect:** Updates `client_exam_progress.last_question_id` in PostgreSQL for `(client_id, exam_id)` when `mode` and `filter` are both `all` (omitted).
 - **Response (`200 OK` — `ExamQuestionPayload`):**
 
 ```json
@@ -171,16 +167,20 @@ Loads one question by its actual exam question number (`q`), optionally scoped t
     "answeredCount": 42,
     "lastQuestionIndex": 43,
     "updatedAt": "2026-11-28",
-    "description": "...",
-    "descriptionVi": "...",
+    "description": { "en": "...", "vi": "..." },
     "topics": [
       {
         "id": "pim",
-        "name": "Implement Product Information Management",
-        "nameVi": "Triển khai quản lý thông tin sản phẩm",
-        "questionCount": 30
+        "name": { "en": "Implement Product Information Management", "vi": "Triển khai quản lý thông tin sản phẩm" },
+        "questionCount": 30,
+        "answeredCount": 30,
+        "startQuestionIndex": 1,
+        "continueQuestionIndex": null
       }
-    ]
+    ],
+    "questionTypes": [],
+    "caseStudies": [],
+    "mockExams": []
   },
   "totalInScope": 35,
   "currentIndex": 43,
@@ -190,29 +190,26 @@ Loads one question by its actual exam question number (`q`), optionally scoped t
     "caseStudyId": "adventure-works",
     "index": 43,
     "questionType": "single_choice",
-    "prompt": "...",
-    "promptVi": "...",
+    "prompt": { "en": "...", "vi": "..." },
     "spec": {
       "options": [
-        { "id": "a", "label": "A", "text": "...", "textVi": "..." }
+        { "id": "a", "label": "A", "text": { "en": "...", "vi": "..." } }
       ]
     },
     "answerKey": ["a"],
     "maxPoints": 1,
-    "explanation": "...",
-    "explanationVi": "...",
-    "keywords": ["Location directives", "Restrict by unit", "Pallet"],
-    "keywordsVi": ["Chỉ dẫn vị trí kho", "Giới hạn theo đơn vị", "Pallet"],
-    "images": []
+    "explanation": { "en": "...", "vi": "..." },
+    "keywords": {
+      "en": ["Location directives", "Restrict by unit", "Pallet"],
+      "vi": ["Chỉ dẫn vị trí kho", "Giới hạn theo đơn vị", "Pallet"]
+    }
   },
   "caseStudy": {
     "id": "adventure-works",
-    "title": "Adventure Works Cycles",
-    "titleVi": "Adventure Works Cycles",
+    "title": { "en": "Adventure Works Cycles", "vi": "Adventure Works Cycles" },
     "sections": [
-      { "id": "overview", "title": "Overview", "titleVi": "Tổng quan", "content": "...", "contentVi": "..." }
-    ],
-    "images": []
+      { "id": "overview", "title": { "en": "Overview", "vi": "Tổng quan" }, "content": { "en": "...", "vi": "..." } }
+    ]
   },
   "answer": {
     "questionId": "mb-330-q-43",
@@ -235,7 +232,7 @@ Loads one question by its actual exam question number (`q`), optionally scoped t
 - `answer` is `null` if the client has not answered this question yet; `caseStudy` is omitted when the question is standalone.
 - `questionType` is one of `"single_choice" | "multiple_choice" | "hotspot" | "drag_drop" | "simulation"`.
 - `navItems[].status` is one of `"unanswered" | "correct" | "incorrect"`; `navItems[].isFlagged` is independent of `status`.
-- `images` holds `{ id, url, alt? }` entries referenced inline via `[[img:<id>]]` placeholders in `prompt`/`explanation`/`caseStudy.sections`.
+- Images in `prompt`, `explanation`, and `caseStudy.sections` are embedded directly as `<img src="/image/<id>" alt="..." loading="lazy" />` and served via `GET /image/{id}`.
 - Health check endpoint: `GET /health` returns `200 OK` (`{ "status": "ok" }`).
 
 ---
@@ -246,20 +243,19 @@ Evaluates the submitted answer (choice array or slot/target map) with partial cr
 
 - **Validation:** Enforces exact selection counts per question type — `single_choice` requires exactly `1` option, `multiple_choice` requires exactly `spec.requiredCount` (or `answerKey.length`) options, `hotspot` requires all slots, and `drag_drop` requires all targets. Violations return `400 Bad Request`.
 
-- **Method & Path:** `POST /api/exams/:id/answers`
+- **Method & Path:** `POST /exam/:id/question/:questionId/answer`
 - **Path Parameters:**
   - `id`: Exam identifier (e.g. `mb-330`).
+  - `questionId`: Question identifier (e.g. `mb-330-q-43`).
 - **Request Body (`SubmitAnswerRequest`):**
 
 ```json
 {
-  "questionId": "mb-330-q-43",
-  "questionIndex": 43,
   "submittedAnswer": ["a"]
 }
 ```
 
-*(For `hotspot` / `drag_drop`, `submittedAnswer` is an object map such as `{ "s1": "c1", "s2": "c2" }`.)*
+*(For `hotspot` / `drag_drop`, `submittedAnswer` is an array of single-key objects such as `[{ "s1": "c1" }, { "s2": "c2" }]`.)*
 
 - **Response (`200 OK` — `ExamAnswerRecord`):**
 
@@ -273,10 +269,10 @@ Evaluates the submitted answer (choice array or slot/target map) with partial cr
 }
 ```
 
-- **`DELETE /api/exams/:id/answers/:questionId`**: Deletes the client's submitted answer for a single question (returning it to unanswered) and returns `{ "questionId": "...", "reset": true }`.
-- **`DELETE /api/exams/:id/answers`**: Accepts optional scope query parameters (`topic`, `case_study`, `question_type`, `mock_exam`).
+- **`DELETE /exam/:id/question/:questionId/answer`**: Deletes the client's submitted answer for a single question (returning it to unanswered) and returns `{ "questionId": "...", "reset": true }`.
+- **`DELETE /exam/:id/answers`**: Accepts optional scope query parameters (`mode`, `id`).
   - When scoped, deletes only submitted answers (`client_answers`) for questions matching that scope, leaving other mock exams, topics, and flags intact.
-  - When unscoped, clears all submitted answers, `client_exam_progress`, and `client_question_flags` for `(client_id, exam_id)`.
+  - When unscoped, clears all submitted answers (`client_answers`) and `client_exam_progress` for `(client_id, exam_id)` while **preserving `client_question_flags`**.
   - Returns `{ "examId": "...", "reset": true }`.
 
 ---
@@ -285,8 +281,8 @@ Evaluates the submitted answer (choice array or slot/target map) with partial cr
 
 Marks or unmarks a question for review (works independently both **before** and **after** answering). Requires `X-Client-Id`.
 
-- **`PUT /api/exams/:id/flags`**: Body `{ "questionId": "...", "questionIndex": 43 }`. Upserts flag and returns `{ "questionId": "...", "isFlagged": true }`.
-- **`DELETE /api/exams/:id/flags/:questionId`**: Removes the flag and returns `{ "questionId": "...", "isFlagged": false }`.
+- **`PUT /exam/:id/question/:questionId/flag`**: No body required. Upserts flag and returns `{ "questionId": "...", "isFlagged": true }`.
+- **`DELETE /exam/:id/question/:questionId/flag`**: Removes the flag and returns `{ "questionId": "...", "isFlagged": false }`.
 
 ---
 
@@ -294,20 +290,20 @@ Marks or unmarks a question for review (works independently both **before** and 
 
 Shared per-question study notes visible to all users; each user can create multiple notes and edit/delete their own (`X-Client-Id`).
 
-- **`GET /api/exams/:id/questions/:questionId/notes`**: Returns `QuestionNote[]` (`{ id, questionId, clientId, content, createdAt, updatedAt, isOwner, upvotes, downvotes, score, myVote }`) ordered by `score DESC, createdAt DESC`.
-- **`POST /api/exams/:id/questions/:questionId/notes`**: Requires `X-Client-Id`. Body `{ "content": "...", "parentId"?: number }` (`1..2000` chars; `parentId` allows strictly 1-level replies and returns `400` if targeting another reply). Returns created `QuestionNote`.
-- **`PUT /api/exams/:id/questions/:questionId/notes/:noteId`**: Requires `X-Client-Id` (owner only). Body `{ "content": "..." }`. Returns updated `QuestionNote`.
-- **`DELETE /api/exams/:id/questions/:questionId/notes/:noteId`**: Requires `X-Client-Id` (owner only). Returns `{ "id": ..., "deleted": true }`.
-- **`PUT /api/exams/:id/questions/:questionId/notes/:noteId/vote`**: Requires `X-Client-Id`. Body `{ "vote": 1 | -1 | 0 }` (`0` removes vote). Returns `{ noteId, upvotes, downvotes, score, myVote }`.
+- **`GET /exam/:id/question/:questionId/notes`**: Returns `{ "items": QuestionNote[], "maxDepth": number }` where `items` is the nested recursive tree (`{ id, questionId, parentId?, clientId, content, createdAt, updatedAt, isOwner, upvotes, downvotes, score, myVote, replies: QuestionNote[] }`) and `maxDepth` is the configured `NOTE_MAX_DEPTH` (default `5`); root notes are ordered by `score DESC, createdAt DESC` and nested `replies` are ordered chronologically (`createdAt ASC`).
+- **`POST /exam/:id/question/:questionId/notes`**: Requires `X-Client-Id`. Body `{ "content": "...", "parentId"?: number }` (`1..2000` chars; supports multi-level recursive replies up to `NOTE_MAX_DEPTH` in `.env`, default `5`, and returns `400` when exceeding max depth). Returns created `QuestionNote`.
+- **`PATCH /exam/:id/question/:questionId/notes/:noteId`**: Requires `X-Client-Id` (owner only). Body `{ "content": "..." }`. Returns updated `QuestionNote`.
+- **`DELETE /exam/:id/question/:questionId/notes/:noteId`**: Requires `X-Client-Id` (owner only). Returns `{ "id": ..., "deleted": true }`.
+- **`POST /exam/:id/question/:questionId/notes/:noteId/vote`**: Requires `X-Client-Id`. Body `{ "vote": 1 | -1 | 0 }` (`0` removes vote). Returns `{ noteId, upvotes, downvotes, score, myVote }`.
 
 ---
 
 ### 7. Register / Ensure / Rename / Sync Client ID
 
-- **`POST /api/clients/register`**: Registers a newly generated `X-Client-Id` if not already present in `clients` (or allocates a fresh unique UUID v4 if a collision occurs). Returns `{ "clientId": "..." }`.
-- **`POST /api/clients/ensure`**: Ensures an existing `X-Client-Id` from `localStorage` is recorded in `clients` without overwriting it. Returns `{ "clientId": "..." }`.
-- **`PUT /api/clients/id`**: Renames the current `X-Client-Id` to `{ "newClientId": "..." }` (`3–64` chars `[a-zA-Z0-9_-]`), migrating all `client_exam_progress` and `client_answers` via `ON UPDATE CASCADE`. Returns `409 Conflict` if `newClientId` already exists.
-- **`POST /api/clients/sync`**: Syncs to an existing `{ "targetClientId": "..." }` from another device. Verifies `targetClientId` exists in `clients` (returns `404 Not Found` otherwise), transfers `question_notes` and non-conflicting `question_note_votes` from the current `X-Client-Id` to `targetClientId` (if both IDs voted on the same note, `targetClientId`'s vote is preserved), deletes the old `X-Client-Id` row from `clients` (cascading to `client_exam_progress`, `client_answers`, `client_question_flags`, and any duplicate votes), and returns `{ "clientId": targetClientId }`.
+- **`POST /client/register`**: Allocates and registers a fresh unique UUID v4 client ID in `clients`. Returns `{ "clientId": "..." }`.
+- **`POST /client/exist`**: Verifies an existing `X-Client-Id` from `localStorage` exists in `clients` (returns `404 Not Found` if absent). Returns `{ "clientId": "..." }`.
+- **`PUT /client/id`**: Renames the current `X-Client-Id` to `{ "newClientId": "..." }` (`3–64` chars `[a-zA-Z0-9_-]`), migrating `client_exam_progress`, `client_answers`, `client_question_flags`, `question_notes`, and `question_note_votes` via `ON UPDATE CASCADE`. Returns `409 Conflict` if `newClientId` already exists.
+- **`POST /client/sync`**: Syncs to an existing `{ "targetClientId": "..." }` from another device. Locks both rows in deterministic order, merges non-conflicting `client_answers`, `client_question_flags`, `client_exam_progress`, `question_note_votes`, and reassigns `question_notes` from the current `X-Client-Id` to `targetClientId` (preserving `targetClientId`'s existing rows on conflict), deletes the old `X-Client-Id` row from `clients`, and returns `{ "clientId": targetClientId }`.
 
 ---
 
@@ -315,7 +311,7 @@ Shared per-question study notes visible to all users; each user can create multi
 
 Computes the score report on the fly for a mock exam from current `client_answers` and `client_question_flags`.
 
-- **Method & Path:** `GET /api/exams/:id/mock-exams/:mockExamId/report`
+- **Method & Path:** `GET /exam/:id/mock/:mockExamId/report`
 - **Path Parameters:**
   - `id`: Exam identifier (e.g. `mb-330`).
   - `mockExamId`: Mock exam identifier (e.g. `mock-1`).
@@ -327,8 +323,7 @@ Computes the score report on the fly for a mock exam from current `client_answer
   "examCode": "MB-330",
   "examTitle": "Microsoft Dynamics 365 Supply Chain Management",
   "mockExamId": "mock-1",
-  "title": "MB-330 Mock Exam 1",
-  "titleVi": "Đề thi thử MB-330 số 1",
+  "title": { "en": "MB-330 Mock Exam 1", "vi": "Đề thi thử MB-330 số 1" },
   "durationMinutes": 100,
   "passingScore": 700,
   "totalQuestions": 50,
@@ -342,8 +337,7 @@ Computes the score report on the fly for a mock exam from current `client_answer
   "topics": [
     {
       "id": "pim",
-      "name": "Implement Product Information Management",
-      "nameVi": "Triển khai quản lý thông tin sản phẩm",
+      "name": { "en": "Implement Product Information Management", "vi": "Triển khai quản lý thông tin sản phẩm" },
       "questionCount": 12,
       "correctCount": 9,
       "earnedPoints": 9,
@@ -357,8 +351,7 @@ Computes the score report on the fly for a mock exam from current `client_answer
       "questionId": "mb-330-q-1",
       "questionIndex": 1,
       "topicId": "pim",
-      "topicName": "Implement Product Information Management",
-      "topicNameVi": "Triển khai quản lý thông tin sản phẩm",
+      "topicName": { "en": "Implement Product Information Management", "vi": "Triển khai quản lý thông tin sản phẩm" },
       "status": "correct",
       "earnedPoints": 1,
       "maxPoints": 1,
@@ -370,6 +363,19 @@ Computes the score report on the fly for a mock exam from current `client_answer
 
 ---
 
+### 9. Get Image File
+
+Streams an image file from disk (`IMAGE_STORAGE_DIR`) by its canonical `images.id`. Does **not** require `X-Client-Id` so standard `<img>` tags can load images directly.
+
+- **Method & Path:** `GET /image/:id`
+- **Path Parameters:**
+  - `id`: Image identifier (e.g. `mb-330-q141_img1`).
+- **Response (`200 OK` / `304 Not Modified`):** Raw binary image bytes with `Content-Type`, `Cache-Control: public, max-age=86400`, `ETag`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`.
+
+---
+
 ## Error Responses
 
-Non-2xx responses (e.g. `400 Bad Request`, `404 Not Found`, `409 Conflict`, `500 Internal Server Error`) are surfaced by `apiRequest` in `frontend/src/lib/api/client.ts` using the JSON `{ "error": "..." }` message or HTTP status.
+Non-2xx responses (`400 Bad Request`, `403 Forbidden`, `404 Not Found`, `409 Conflict`, `500 Internal Server Error`) return `{ "error": "..." }` JSON and are parsed into `ApiError` (`isApiError`) by `frontend/src/lib/api/http.ts` and `client.ts`.
+
+> **Flag Preservation Policy:** `DELETE /exam/:id/answers` (both full-exam and scoped resets) never deletes `client_question_flags`. Flags are only removed via `DELETE /exam/:id/question/:questionId/flag`.

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import ProgressBar from '#lib/components/ui/ProgressBar.svelte';
 	import { getExamStatus, type ExamSummary } from '#lib/types/exam';
 
 	interface Props {
@@ -9,11 +10,11 @@
 	let { exam }: Props = $props();
 
 	let status = $derived(getExamStatus(exam));
-	let progressPercent = $derived(
-		exam.totalQuestions > 0
-			? Math.min(100, Math.round((exam.answeredCount / exam.totalQuestions) * 100))
-			: 0
-	);
+	let progressPercent = $derived.by(() => {
+		if (exam.totalQuestions <= 0) return 0;
+		const raw = Math.round((exam.answeredCount / exam.totalQuestions) * 100);
+		return exam.answeredCount < exam.totalQuestions ? Math.min(99, raw) : Math.min(100, raw);
+	});
 
 	const statusConfig = {
 		not_started: {
@@ -36,7 +37,6 @@
 	class="flex h-full flex-col justify-between rounded-xl border border-border bg-surface p-5 transition-colors hover:border-accent/40 hover:bg-surface-hover/60 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
 >
 	<div>
-		<!-- Top row: Code + Vendor + Status -->
 		<div class="flex items-start justify-between gap-3">
 			<div class="flex flex-wrap items-center gap-2">
 				<span
@@ -57,12 +57,10 @@
 			</span>
 		</div>
 
-		<!-- Title -->
 		<h2 class="mt-3 text-base leading-snug font-semibold text-text">
 			{exam.title}
 		</h2>
 
-		<!-- Metadata -->
 		<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-muted">
 			<span>{exam.totalQuestions} questions</span>
 			{#if status === 'in_progress' && exam.lastQuestionIndex !== null}
@@ -71,7 +69,6 @@
 		</div>
 	</div>
 
-	<!-- Progress -->
 	<div class="mt-5 border-t border-border pt-4">
 		<div class="mb-1.5 flex items-center justify-between text-xs">
 			<span class="text-text-muted">Progress</span>
@@ -79,14 +76,10 @@
 				{exam.answeredCount}/{exam.totalQuestions} ({progressPercent}%)
 			</span>
 		</div>
-		<div class="h-1.5 w-full overflow-hidden rounded-full bg-bg">
-			<div
-				class={[
-					'h-full rounded-full transition-all',
-					status === 'completed' ? 'bg-emerald-400' : 'bg-accent'
-				]}
-				style:width="{progressPercent}%"
-			></div>
-		</div>
+		<ProgressBar
+			value={progressPercent}
+			label={`${exam.code} progress`}
+			barClass={status === 'completed' ? 'bg-emerald-400' : 'bg-accent'}
+		/>
 	</div>
 </a>

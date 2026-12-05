@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { marked, type Token, type Tokens } from 'marked';
+	import { marked, type MarkedToken, type Token, type Tokens } from 'marked';
+	import { decodeEntities, resolveImageUrl, safeHttpUrl } from '#lib/utils/markdown-url';
 
 	interface Props {
 		content: string;
@@ -8,245 +9,212 @@
 
 	let { content, compact = false }: Props = $props();
 
-	let zoomedImage = $state<{ src: string; alt: string } | null>(null);
 	let tokens = $derived<Token[]>(marked.lexer(content, { gfm: true, breaks: true }));
+	let brokenImages = $state<Readonly<Record<string, boolean>>>({});
 
-	function safeHttpUrl(href: string | null | undefined): string | null {
-		if (!href) return null;
-		const trimmed = href.trim();
-		return /^https?:\/\//i.test(trimmed) ? trimmed : null;
-	}
+	const subTokens = (token: Token): readonly Token[] =>
+		'tokens' in token && Array.isArray(token.tokens) ? token.tokens : [];
 
-	function resolveGoogleDriveImageUrl(parsed: URL): string | null {
-		let fileId: string | null = null;
-		const fileMatch = /^\/file\/d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
-		if (fileMatch) {
-			fileId = fileMatch[1];
-		} else if (
-			parsed.pathname === '/open' ||
-			parsed.pathname === '/uc' ||
-			parsed.pathname === '/thumbnail'
-		) {
-			fileId = parsed.searchParams.get('id');
-		}
-		return fileId && /^[a-zA-Z0-9_-]{10,}$/.test(fileId)
-			? `https://lh3.googleusercontent.com/d/${fileId}`
-			: null;
-	}
+	const tokenText = (token: Token): string =>
+		'text' in token && typeof token.text === 'string' ? token.text : token.raw;
 
-	function resolveImageUrl(href: string | null | undefined): string | null {
-		const safe = safeHttpUrl(href);
-		if (!safe) return null;
-		try {
-			const parsed = new URL(safe);
-			switch (parsed.hostname.toLowerCase()) {
-				case 'drive.google.com':
-					return resolveGoogleDriveImageUrl(parsed) ?? safe;
-				default:
-					return safe;
-			}
-		} catch {
-			// Fall back to the validated URL when URL parsing fails.
-			return safe;
-		}
-	}
-
-	function decodeEntities(text: string): string {
-		return text
-			.replace(/&amp;/g, '&')
-			.replace(/&lt;/g, '<')
-			.replace(/&gt;/g, '>')
-			.replace(/&quot;/g, '"')
-			.replace(/&#39;/g, "'");
-	}
-
-	function getSubTokens(token: Token): Token[] {
-		if ('tokens' in token && Array.isArray(token.tokens)) {
-			return token.tokens;
-		}
-		return [];
-	}
-
-	function getText(token: Token): string {
-		if ('text' in token && typeof token.text === 'string') {
-			return token.text;
-		}
-		return token.raw;
-	}
-
-	function getHeadingDepth(token: Token): number {
-		if (token.type === 'heading' && 'depth' in token && typeof token.depth === 'number') {
-			return token.depth;
-		}
-		return 3;
-	}
-
-	function getListItems(token: Token): Tokens.ListItem[] {
-		if (token.type === 'list' && 'items' in token && Array.isArray(token.items)) {
-			return token.items as Tokens.ListItem[];
-		}
-		return [];
-	}
-
-	function isOrderedList(token: Token): boolean {
-		return token.type === 'list' && 'ordered' in token && Boolean(token.ordered);
-	}
-
-	function getHref(token: Token): string {
-		if ('href' in token && typeof token.href === 'string') {
-			return token.href;
-		}
-		return '';
-	}
+	const asMarked = (token: Token): MarkedToken => token as MarkedToken;
 </script>
 
-<svelte:window
-	onkeydown={(e: KeyboardEvent) => {
-		if (e.key === 'Escape' && zoomedImage) {
-			zoomedImage = null;
-		}
-	}}
-/>
+{#snippet renderImage(url: string, alt: string)}
+	{#if brokenImages[url]}
+		<span
+			class="my-1 inline-block rounded border border-border bg-bg px-2 py-1 text-xs text-text-muted"
+		>
+			[Image unavailable: {alt || url}]
+		</span>
+	{:else}
+		<img
+			src={url}
+			alt={alt || 'Note image'}
+			loading="lazy"
+			referrerpolicy="no-referrer"
+			onerror={() => (brokenImages = { ...brokenImages, [url]: true })}
+			class="my-1.5 max-h-72 max-w-full rounded-lg border border-border bg-bg object-contain"
+		/>
+	{/if}
+{/snippet}
 
-{#snippet renderInline(inlineTokens: Token[])}
-	{#each inlineTokens as token, i (`${token.type}-${i}`)}
+{#snippet renderInline(inlineTokens: readonly Token[])}
+	{#each inlineTokens as rawToken, i (`${rawToken.type}-${rawToken.raw.length}-${i}`)}
+		{@const token = asMarked(rawToken)}
 		{#if token.type === 'text'}
-			{@const sub = getSubTokens(token)}
+			{@const sub = subTokens(token)}
 			{#if sub.length > 0}
 				{@render renderInline(sub)}
 			{:else}
-				{decodeEntities(getText(token))}
+				{decodeEntities(token.text)}
 			{/if}
 		{:else if token.type === 'strong'}
 			<strong class="font-semibold text-text">
-				{@render renderInline(getSubTokens(token))}
+				{@render renderInline(token.tokens)}
 			</strong>
 		{:else if token.type === 'em'}
 			<em class="italic">
-				{@render renderInline(getSubTokens(token))}
+				{@render renderInline(token.tokens)}
 			</em>
 		{:else if token.type === 'del'}
 			<del class="line-through opacity-75">
-				{@render renderInline(getSubTokens(token))}
+				{@render renderInline(token.tokens)}
 			</del>
 		{:else if token.type === 'codespan'}
 			<code
 				class="rounded border border-border bg-bg px-1 py-0.5 font-mono text-[0.85em] text-text"
 			>
-				{decodeEntities(getText(token))}
+				{decodeEntities(token.text)}
 			</code>
 		{:else if token.type === 'br'}
 			<br />
 		{:else if token.type === 'escape'}
-			{decodeEntities(getText(token))}
+			{decodeEntities(token.text)}
 		{:else if token.type === 'link'}
-			{@const url = safeHttpUrl(getHref(token))}
-			{@const sub = getSubTokens(token)}
+			{@const url = safeHttpUrl(token.href)}
 			{#if url}
 				<!-- eslint-disable svelte/no-navigation-without-resolve -->
 				<a
 					href={url}
 					target="_blank"
 					rel="noopener noreferrer"
-					class="break-words text-accent underline underline-offset-2 hover:text-blue-400"
+					class="break-words text-accent underline underline-offset-2 hover:text-accent-light"
 				>
-					{#if sub.length > 0}
-						{@render renderInline(sub)}
+					{#if token.tokens.length > 0}
+						{@render renderInline(token.tokens)}
 					{:else}
-						{decodeEntities(getText(token))}
+						{decodeEntities(token.text)}
 					{/if}
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{:else}
-				{decodeEntities(getText(token))}
+				{decodeEntities(token.text)}
 			{/if}
 		{:else if token.type === 'image'}
-			{@const url = resolveImageUrl(getHref(token))}
+			{@const url = resolveImageUrl(token.href)}
 			{#if url}
-				<button
-					type="button"
-					onclick={() => (zoomedImage = { src: url, alt: getText(token) || 'Note image' })}
-					class="my-1.5 block max-w-full cursor-zoom-in text-left"
-				>
-					<img
-						src={url}
-						alt={getText(token) || 'Note image'}
-						loading="lazy"
-						referrerpolicy="no-referrer"
-						class="max-h-72 max-w-full rounded-lg border border-border bg-bg object-contain"
-					/>
-				</button>
+				{@render renderImage(url, decodeEntities(token.text))}
 			{:else}
 				{token.raw}
 			{/if}
+		{:else if token.type === 'checkbox'}
+			<!-- rendered by renderListItem -->
 		{:else}
 			{token.raw}
 		{/if}
 	{/each}
 {/snippet}
 
-{#snippet renderBlocks(blockTokens: Token[])}
-	{#each blockTokens as token, i (`${token.type}-${i}`)}
-		{#if token.type === 'space'}
-			<!-- spacing handled by parent stack -->
+{#snippet renderListItem(item: Tokens.ListItem)}
+	<li class="leading-relaxed">
+		{#if item.task}
+			<span class="inline-flex items-start gap-1.5">
+				<input
+					type="checkbox"
+					checked={Boolean(item.checked)}
+					disabled
+					aria-label={item.checked ? 'Completed task' : 'Incomplete task'}
+					class="mt-1 accent-accent"
+				/>
+				<span class="min-w-0 flex-1 space-y-1">
+					{@render renderBlocks(item.tokens)}
+				</span>
+			</span>
+		{:else}
+			{@render renderBlocks(item.tokens)}
+		{/if}
+	</li>
+{/snippet}
+
+{#snippet renderBlocks(blockTokens: readonly Token[])}
+	{#each blockTokens as rawToken, i (`${rawToken.type}-${rawToken.raw.length}-${i}`)}
+		{@const token = asMarked(rawToken)}
+		{#if token.type === 'space' || token.type === 'def' || token.type === 'checkbox'}
+			<!-- spacing / link definitions / task checkbox rendered by renderListItem -->
 		{:else if token.type === 'heading'}
-			{@const depth = getHeadingDepth(token)}
-			{#if depth === 1}
+			{#if token.depth === 1}
 				<h3 class={[compact ? 'text-sm' : 'text-base', 'font-bold text-text']}>
-					{@render renderInline(getSubTokens(token))}
+					{@render renderInline(token.tokens)}
 				</h3>
-			{:else if depth === 2}
+			{:else if token.depth === 2}
 				<h4 class={[compact ? 'text-xs' : 'text-sm', 'font-bold text-text']}>
-					{@render renderInline(getSubTokens(token))}
+					{@render renderInline(token.tokens)}
 				</h4>
 			{:else}
 				<h5 class={[compact ? 'text-xs' : 'text-sm', 'font-semibold text-text']}>
-					{@render renderInline(getSubTokens(token))}
+					{@render renderInline(token.tokens)}
 				</h5>
 			{/if}
 		{:else if token.type === 'paragraph'}
 			<p class="leading-relaxed">
-				{@render renderInline(getSubTokens(token))}
+				{@render renderInline(token.tokens)}
 			</p>
 		{:else if token.type === 'text'}
-			{@const sub = getSubTokens(token)}
+			{@const sub = subTokens(token)}
 			{#if sub.length > 0}
 				<span>{@render renderInline(sub)}</span>
 			{:else}
-				<span>{decodeEntities(getText(token))}</span>
+				<span>{decodeEntities(token.text)}</span>
 			{/if}
 		{:else if token.type === 'blockquote'}
 			<blockquote class="space-y-1.5 border-l-2 border-accent/70 pl-3 text-text-muted">
-				{@render renderBlocks(getSubTokens(token))}
+				{@render renderBlocks(token.tokens)}
 			</blockquote>
 		{:else if token.type === 'list'}
-			{@const items = getListItems(token)}
-			{#if isOrderedList(token)}
-				<ol class="list-decimal space-y-1 pl-5">
-					{#each items as item, idx (`ol-${idx}`)}
-						<li class="leading-relaxed">
-							{@render renderBlocks(item.tokens ?? [])}
-						</li>
+			{#if token.ordered}
+				<ol
+					start={typeof token.start === 'number' ? token.start : 1}
+					class="list-decimal space-y-1 pl-5"
+				>
+					{#each token.items as item, idx (`${item.raw.length}-${idx}`)}
+						{@render renderListItem(item)}
 					{/each}
 				</ol>
 			{:else}
 				<ul class="list-disc space-y-1 pl-5">
-					{#each items as item, idx (`ul-${idx}`)}
-						<li class="leading-relaxed">
-							{@render renderBlocks(item.tokens ?? [])}
-						</li>
+					{#each token.items as item, idx (`${item.raw.length}-${idx}`)}
+						{@render renderListItem(item)}
 					{/each}
 				</ul>
 			{/if}
+		{:else if token.type === 'table'}
+			<div class="overflow-x-auto">
+				<table class="w-full border-collapse text-left text-xs">
+					<thead>
+						<tr>
+							{#each token.header as cell, ci (`h-${ci}`)}
+								<th
+									class="border border-border bg-surface-hover px-2.5 py-1.5 font-semibold text-text"
+								>
+									{@render renderInline(cell.tokens)}
+								</th>
+							{/each}
+						</tr>
+					</thead>
+					<tbody>
+						{#each token.rows as row, ri (`r-${ri}`)}
+							<tr>
+								{#each row as cell, ci (`c-${ri}-${ci}`)}
+									<td class="border border-border px-2.5 py-1.5 align-top">
+										{@render renderInline(cell.tokens)}
+									</td>
+								{/each}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
 		{:else if token.type === 'code'}
 			<pre
-				class="overflow-x-auto rounded-md border border-border bg-bg p-2.5 font-mono text-xs text-text"><code>{getText(
-						token
-					)}</code></pre>
+				class="overflow-x-auto rounded-md border border-border bg-bg p-2.5 font-mono text-xs text-text"><code
+					>{tokenText(token)}</code
+				></pre>
 		{:else if token.type === 'hr'}
 			<hr class="border-border" />
 		{:else}
-			<p class="whitespace-pre-line">{token.raw}</p>
+			<p class="whitespace-pre-line">{rawToken.raw}</p>
 		{/if}
 	{/each}
 {/snippet}
@@ -254,32 +222,3 @@
 <div class={[compact ? 'text-xs' : 'text-sm', 'space-y-2 break-words text-text']}>
 	{@render renderBlocks(tokens)}
 </div>
-
-{#if zoomedImage}
-	<div
-		role="presentation"
-		onclick={() => (zoomedImage = null)}
-		class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-	>
-		<button
-			type="button"
-			onclick={() => (zoomedImage = null)}
-			aria-label="Close image preview"
-			class="fixed top-4 right-4 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover"
-		>
-			✕
-		</button>
-		<div
-			role="presentation"
-			onclick={(e: MouseEvent) => e.stopPropagation()}
-			class="max-h-[90vh] max-w-[92vw]"
-		>
-			<img
-				src={zoomedImage.src}
-				alt={zoomedImage.alt}
-				referrerpolicy="no-referrer"
-				class="max-h-[90vh] max-w-[92vw] rounded-lg border border-border bg-bg object-contain shadow-2xl"
-			/>
-		</div>
-	</div>
-{/if}

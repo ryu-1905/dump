@@ -175,6 +175,10 @@ Always use runes mode for new code, and avoid features that have more modern rep
 - use `{#snippet ...}` and `{@render ...}` instead of `<slot>` and `$$slots` and `<svelte:fragment>`
 - use `<DynamicComponent>` instead of `<svelte:component this={DynamicComponent}>`
 - use `import Self from './ThisComponent.svelte'` and `<Self>` instead of `<svelte:self>`
-- use classes with `$state` fields to share reactivity between components, instead of using stores
+- use module-scoped `$state` objects in `.svelte.ts` modules (or `createContext`) to share reactivity between components, instead of `svelte/store` or `class`
+- use `createContext` (Svelte 5.40+) instead of `setContext` / `getContext`
+- use `$state.raw` for reassigned API responses and large immutable objects instead of deep `$state` proxies
+- use `<svelte:window on...={...} />`, `<svelte:document on...={...} />`, `{@attach ...}` (Svelte 5.29+), and `$effect` (with cleanup return) instead of `onMount` / `onDestroy`
 - use `{@attach ...}` instead of `use:action`
 - use clsx-style arrays and objects in `class` attributes, instead of the `class:` directive
+- use SvelteKit 3 modules (`$app/state`, `$app/paths` `resolve`, `$app/env/public`, `$app/env/private`) instead of `$app/stores` or `$env/*`
