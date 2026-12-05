@@ -8,47 +8,53 @@ This document describes the technology stack, folder structure, request flow, an
 | :--- | :--- | :--- | :--- |
 | **Language** | Rust (Edition 2024) | `1.100.0` | Memory-safe, high-performance API server |
 | **Web Framework** | `axum` | `0.8.9` | HTTP routing, extractors (`Path`, `Query`, `State`, `Json`, `HeaderMap`), `IntoResponse` |
-| **Async Runtime** | `tokio` (`full`) | `1.54.1` | Async I/O and multi-threaded task runtime |
-| **Database Toolkit** | `sqlx` (`runtime-tokio`, `tls-rustls`, `postgres`, `macros`, `uuid`, `chrono`) | `0.9.1` | PostgreSQL connection pool (`PgPool`), strongly-typed `FromRow` queries, and migrations |
-| **Middleware** | `tower-http` (`cors`, `trace`) | `0.7.1` | CORS (comma-separated `CORS_ORIGIN`, `GET/POST/OPTIONS`, `Content-Type`, `X-Client-Id`) and HTTP request tracing |
-| **Error Handling** | `thiserror` | `2.0.21` | `AppError` enum mapped to `400`, `404`, and `500` JSON responses |
-| **Serialization** | `serde` / `serde_json` | `1.0.229` / `1.0.154` | `camelCase` JSON DTOs matching `frontend/src/lib/types/exam.ts` |
-| **Config & Logging** | `dotenvy` / `tracing` / `tracing-subscriber` | `0.15.7` / `0.1.44` / `0.3.23` | Environment loading from root `.env` and structured logs |
+| **Async Runtime** | `tokio` (`rt-multi-thread`, `macros`, `net`, `fs`, `signal`, `time`) | `1.54.1` | Async I/O, multi-threaded runtime, and graceful shutdown |
+| **Database Toolkit** | `sqlx` (`runtime-tokio`, `tls-rustls`, `postgres`, `macros`) | `0.9.1` | PostgreSQL connection pool (`PgPool`), strongly-typed `FromRow` queries, and migrations |
+| **Middleware** | `tower-http` (`cors`, `trace`) | `0.7.1` | CORS (bracketed `CORS_ORIGIN`, `GET/POST/PUT/PATCH/DELETE/OPTIONS`, `Content-Type`, `X-Client-Id`) and HTTP tracing |
+| **Error Handling** | `thiserror` | `2.0.21` | Layered `<Domain>RepoError` / `<Domain>Error` mapped in `routes/error.rs` (`ApiError`) |
+| **Serialization** | `serde` / `serde_json` | `1.0.229` / `1.0.154` | `camelCase` JSON DTOs matching `frontend/src/lib/types/` |
+| **Config & Logging** | `dotenvy` / `tracing` / `tracing-subscriber` | `0.15.7` / `0.1.44` / `0.3.23` | Environment loading from root `.env` (with masked PG password) and structured logs |
 
 ---
 
 ## 2. Directory Structure
 
-- **CORS:** Configured via `CORS_ORIGIN`, allowing `GET, POST, PUT, DELETE, OPTIONS` and `Content-Type, X-Client-Id`.
-- **Migrations:**
+- **CORS:** Configured via bracketed `CORS_ORIGIN` (e.g. `[http://localhost:5173]`), allowing `GET, POST, PUT, PATCH, DELETE, OPTIONS` and `Content-Type, X-Client-Id`.
+- **Migrations (`backend/migrations/`):** Ordered SQLx migrations from `20261127144440_init.sql` through `20261205130000_v3_4_indexes_and_constraints.sql` (v3.4).
+
 ```text
 backend/
 ├── Cargo.toml
-├── migrations/                                     # Ordered SQLx PostgreSQL migrations
-│   ├── 20261127144440_init.sql
-│   ├── 20261127151306_add_show_answer_by_default.sql
-│   ├── 20261127163324_drop_best_score_percent.sql
-│   ├── 20261128043957_add_clients_table.sql
-│   ├── 20261128073500_v2_microsoft_exam_schema.sql
-│   ├── 20261128093000_add_question_notes.sql
-│   ├── 20261128100000_add_question_note_votes.sql
-│   └── 20261128103000_add_question_note_replies.sql
-├── seeds/                                          # Idempotent seed SQL scripts
-│   └── 001_mb330_20q.sql
+├── migrations/                                     # Ordered SQLx PostgreSQL migrations (init -> v3.5)
+├── seeds/                                          # Idempotent v3+ seed SQL scripts
 └── src/
-    ├── main.rs                                     # Tracing, dotenvy, PgPool, CorsLayer, TraceLayer, server bind (:8080)
-    ├── config.rs                                   # Config::from_env() (DATABASE_URL, BACKEND_PORT/PORT, CORS_ORIGIN)
-    ├── error.rs                                    # AppError (BadRequest, NotFound, Config, Database) -> IntoResponse
-    ├── state.rs                                    # AppState { pool: PgPool }
+    ├── main.rs                                     # Config load, router, CorsLayer, TraceLayer, graceful shutdown
+    ├── config.rs                                   # Config::from_env() (masked PG password, pool timeouts, CORS, ports)
+    ├── state.rs                                    # AppState { pool, note_max_depth }
+    ├── extractors/
+    │   └── client_id.rs                            # ClientId extractor & CLIENT_ID_HEADER validation
     ├── models/
-    │   ├── mod.rs
-    │   └── exam.rs                                 # Request/Query/Response DTOs (#[serde(rename_all = "camelCase")])
-    ├── repositories/
-    │   ├── mod.rs
-    │   └── exam_repo.rs                            # Static SQLx queries & transactional answer grading/persistence
+    │   ├── common.rs                               # LocalizedText, QuestionType, QuestionFilter, PracticeScope, NavItem
+    │   ├── exam.rs                                 # ExamSummary, ExamDetail, ExamListQuery, ResetExamQuery/Response
+    │   ├── question.rs                             # ExamQuestion, CaseStudy, ExamQuestionPayload, FlagQuestionResponse
+    │   ├── answer.rs                               # AnswerValue, SubmitAnswerRequest, ResetQuestionResponse
+    │   ├── note.rs                                 # QuestionNote, QuestionNotesResponse, VoteNoteRequest/Response
+    │   ├── mock_exam.rs                            # MockExamReport, MockExamTopicReport, MockExamQuestionReportItem
+    │   └── client.rs                               # ClientInfoResponse, RenameClientRequest, SyncClientRequest
+    ├── repositories/                               # Single-SQL-statement repositories (1 table-group per module)
+    │   ├── answer.rs, client.rs, exam.rs, image.rs, mock_exam.rs, note.rs, question.rs
+    ├── services/                                   # Business logic, transactions, tokio::try_join!, #[cfg(test)]
+    │   ├── answer/ (mod.rs, grading.rs)
+    │   ├── exam/ (mod.rs, stats.rs)
+    │   ├── question/ (mod.rs, selector.rs)
+    │   ├── mock_exam/ (mod.rs, report.rs)
+    │   ├── note/ (mod.rs, tree.rs)
+    │   ├── client.rs
+    │   └── image.rs
     └── routes/
-        ├── mod.rs                                  # /health + /api nest
-        └── exams.rs                                # Axum handlers & X-Client-Id UUID header parsing
+        ├── mod.rs                                  # /health + domain routers (no /api prefix)
+        ├── error.rs                                # ApiError -> 400/403/404/409/500 JSON
+        └── answer.rs, client.rs, exam.rs, exams.rs, image.rs, mock_exam.rs, note.rs, question.rs
 ```
 
 ---
@@ -58,28 +64,27 @@ backend/
 ```mermaid
 flowchart LR
     Browser["SvelteKit Browser Client (X-Client-Id)"] -->|HTTP + JSON| CORS["tower-http CorsLayer + TraceLayer"]
-    CORS --> Routes["routes/exams.rs (Validate Headers, Query, Body)"]
-    Routes --> Repo["repositories/exam_repo.rs (SQLx + PgPool)"]
-    Repo --> PG[("PostgreSQL 19")]
-    Routes -->|Err(AppError)| Error["error.rs (400 / 404 / 500 JSON)"]
+    CORS --> Routes["routes/* (ClientId Extractor, Path/Query/Json)"]
+    Routes --> Services["services/* (try_join!, Transactions, Grading)"]
+    Services --> Repos["repositories/* (Single-Query SQLx)"]
+    Repos --> PG[("PostgreSQL 19")]
+    Routes -->|Err(ApiError)| Error["routes/error.rs (400 / 403 / 404 / 409 / 500 JSON)"]
 ```
 
-- **Thin Routes (`routes/exams.rs`):** Parse `X-Client-Id` (`3–64` chars `[a-zA-Z0-9_-]`; malformed values return `400 Bad Request`), validate query/body bounds, and delegate to `exam_repo`. Includes client ID lifecycle endpoints (`/clients/register`, `/clients/ensure`, `/clients/id`, `/clients/sync`) and Mark-for-review flag endpoints (`PUT/DELETE /exams/{id}/flags`).
-- **Static SQL (`repositories/exam_repo.rs`):** All SQL statements are `&'static str` constants (or `concat!`-built `&'static str`) to satisfy `sqlx 0.9` `SqlSafeStr` checks without dynamic string interpolation.
-- **Transactional Answer Grading (`submit_exam_answer`):**
-  - Validates `questionIndex`, `spec`, and `questionType` rules across all 5 types (`single_choice` requiring 1 option, `multiple_choice` requiring exact `spec.requiredCount` / `answer_key.len()` options, `hotspot`, `drag_drop`, and rejecting `simulation` submissions with `400`).
-  - Evaluates partial credit (`earned_points` / `max_points`) and `is_correct` in Rust (`grade_answer`).
-  - When `X-Client-Id` is present, upserts `client_answers` and `client_exam_progress.last_question_index` atomically inside a PostgreSQL transaction.
+- **Auth & Identity:** All routes require `X-Client-Id` (`3–64` ASCII `[a-zA-Z0-9_-]`) except `GET /health`, `POST /client/register`, and `GET /image/{id}`.
+- **Simulation Exclusion:** `QuestionType::Simulation` is excluded from `total_questions` and `question_count` denominators so `completed` status and 100% progress remain reachable.
+- **Flag Preservation:** `DELETE /exam/{id}/answers` resets answers (and `client_exam_progress` on full reset) while preserving `client_question_flags`. Flags are removed only via `DELETE /exam/{id}/question/{question_id}/flag`.
+- **Image Serving (`GET /image/{id}`):** Canonicalizes paths to block symlink escapes and serves with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`, `Cache-Control: public, max-age=86400`, and weak `ETag` / `304 Not Modified`.
 
 ---
 
 ## 4. Local Development Commands
 
 ```powershell
-# Run with auto-reload (from backend/)
+Push-Location backend
 cargo watch -x run
-
-# Type-check & lint
-cargo check
-cargo clippy -- -D warnings
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+Pop-Location
 ```

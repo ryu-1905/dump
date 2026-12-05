@@ -1,6 +1,18 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import MarkdownInsertDialog from '#lib/components/practice/MarkdownInsertDialog.svelte';
 	import NoteMarkdown from '#lib/components/practice/NoteMarkdown.svelte';
+	import {
+		cycleHeadingLine,
+		encodeMarkdownUrl,
+		escapeMarkdownLinkLabel,
+		toggleBulletLine,
+		toggleQuoteLine,
+		transformLinesText,
+		wrapSelectionText,
+		type EditResult
+	} from '#lib/utils/markdown-edit';
+	import { safeHttpUrl } from '#lib/utils/markdown-url';
 
 	interface Props {
 		value: string;
@@ -25,323 +37,232 @@
 	let textareaEl = $state<HTMLTextAreaElement | null>(null);
 	let selStart = $state(0);
 	let selEnd = $state(0);
-	let hasSelection = $derived(selEnd > selStart);
+	let clampedStart = $derived(Math.min(selStart, value.length));
+	let clampedEnd = $derived(Math.min(selEnd, value.length));
+	let hasSelection = $derived(clampedEnd > clampedStart);
 	let mode = $state<'write' | 'preview'>('write');
 
 	let activeDialog = $state<'link' | 'image' | null>(null);
 	let savedStart = $state(0);
 	let savedEnd = $state(0);
 	let linkText = $state('');
-	let linkUrl = $state('');
-	let imageUrl = $state('');
+	let dialogUrl = $state('');
 	let dialogError = $state<string | null>(null);
 
-	function syncSelection() {
+	const syncSelection = () => {
 		if (!textareaEl) return;
 		selStart = textareaEl.selectionStart ?? 0;
 		selEnd = textareaEl.selectionEnd ?? 0;
-	}
+	};
 
-	async function applyEdit(next: string, nextStart: number, nextEnd: number) {
-		const clamped = next.length > maxlength ? next.slice(0, maxlength) : next;
-		const start = Math.min(nextStart, clamped.length);
-		const end = Math.min(nextEnd, clamped.length);
-		value = clamped;
-		selStart = start;
-		selEnd = end;
+	const applyResult = async (res: EditResult | null) => {
+		if (!res) return;
+		value = res.value;
+		selStart = res.selStart;
+		selEnd = res.selEnd;
 		await tick();
 		textareaEl?.focus();
-		textareaEl?.setSelectionRange(start, end);
-	}
+		textareaEl?.setSelectionRange(res.selStart, res.selEnd);
+	};
 
-	function getLineRange(text: string, start: number, end: number) {
-		const lineStart = text.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
-		const effectiveEnd = end > start && text[end - 1] === '\n' ? end - 1 : end;
-		const nextNewline = text.indexOf('\n', effectiveEnd);
-		const lineEnd = nextNewline === -1 ? text.length : nextNewline;
-		return { lineStart, lineEnd };
-	}
+	const openDialog = (kind: 'link' | 'image') => {
+		syncSelection();
+		savedStart = Math.min(selStart, value.length);
+		savedEnd = Math.min(selEnd, value.length);
+		dialogError = null;
+		dialogUrl = '';
+		linkText = kind === 'link' ? value.slice(savedStart, savedEnd) : '';
+		activeDialog = kind;
+	};
 
-	function wrapSelection(prefix: string, suffix: string) {
-		if (disabled || mode !== 'write' || !hasSelection) return;
-		const selected = value.slice(selStart, selEnd);
-		const next = `${value.slice(0, selStart)}${prefix}${selected}${suffix}${value.slice(selEnd)}`;
-		void applyEdit(next, selStart + prefix.length, selEnd + prefix.length);
-	}
-
-	function cycleHeading() {
-		if (disabled || mode !== 'write' || !hasSelection) return;
-		const { lineStart, lineEnd } = getLineRange(value, selStart, selEnd);
-		const block = value.slice(lineStart, lineEnd);
-		const lines = block.split('\n');
-		const firstLine = lines[0] ?? '';
-
-		let nextPrefix = '# ';
-		if (/^###\s/.test(firstLine)) {
-			nextPrefix = '';
-		} else if (/^##\s/.test(firstLine)) {
-			nextPrefix = '### ';
-		} else if (/^#\s/.test(firstLine)) {
-			nextPrefix = '## ';
+	const submitDialog = () => {
+		const validUrl = safeHttpUrl(dialogUrl);
+		if (!validUrl) {
+			dialogError = 'Please enter a valid http:// or https:// URL.';
+			return;
 		}
+		const encodedUrl = encodeMarkdownUrl(validUrl);
+		const snippet =
+			activeDialog === 'link'
+				? `[${escapeMarkdownLinkLabel(linkText.trim() || validUrl)}](${encodedUrl})`
+				: `![image](${encodedUrl})`;
 
-		let firstDelta = 0;
-		let totalDelta = 0;
-		const updatedLines = lines.map((line, idx) => {
-			const cleaned = line.replace(/^#{1,6}\s+/, '');
-			const updated = `${nextPrefix}${cleaned}`;
-			const delta = updated.length - line.length;
-			if (idx === 0) firstDelta = delta;
-			totalDelta += delta;
-			return updated;
-		});
-
-		const next = `${value.slice(0, lineStart)}${updatedLines.join('\n')}${value.slice(lineEnd)}`;
-		const nextStart = Math.max(lineStart, selStart + firstDelta);
-		const nextEnd = Math.max(nextStart, selEnd + totalDelta);
-		void applyEdit(next, nextStart, nextEnd);
-	}
-
-	function cycleBulletList() {
-		if (disabled || mode !== 'write') return;
-		const { lineStart, lineEnd } = getLineRange(value, selStart, selEnd);
-		const block = value.slice(lineStart, lineEnd);
-		const lines = block.split('\n');
-
-		let firstDelta = 0;
-		let totalDelta = 0;
-		const updatedLines = lines.map((line, idx) => {
-			let updated: string;
-			if (/^ {4,}-\s/.test(line)) {
-				updated = line.replace(/^ +-\s/, '');
-			} else if (/^ {2}-\s/.test(line)) {
-				updated = line.replace(/^ {2}-\s/, '    - ');
-			} else if (/^-\s/.test(line)) {
-				updated = line.replace(/^-\s/, '  - ');
-			} else {
-				updated = `- ${line.replace(/^\s+/, '')}`;
-			}
-			const delta = updated.length - line.length;
-			if (idx === 0) firstDelta = delta;
-			totalDelta += delta;
-			return updated;
-		});
-
-		const next = `${value.slice(0, lineStart)}${updatedLines.join('\n')}${value.slice(lineEnd)}`;
-		const nextStart = Math.max(lineStart, selStart + firstDelta);
-		const nextEnd = Math.max(nextStart, selEnd + totalDelta);
-		void applyEdit(next, nextStart, nextEnd);
-	}
-
-	function toggleQuote() {
-		if (disabled || mode !== 'write') return;
-		const { lineStart, lineEnd } = getLineRange(value, selStart, selEnd);
-		const block = value.slice(lineStart, lineEnd);
-		const lines = block.split('\n');
-		const allQuoted = lines.every((l) => /^>\s?/.test(l));
-
-		let firstDelta = 0;
-		let totalDelta = 0;
-		const updatedLines = lines.map((line, idx) => {
-			const updated = allQuoted ? line.replace(/^>\s?/, '') : `> ${line}`;
-			const delta = updated.length - line.length;
-			if (idx === 0) firstDelta = delta;
-			totalDelta += delta;
-			return updated;
-		});
-
-		const next = `${value.slice(0, lineStart)}${updatedLines.join('\n')}${value.slice(lineEnd)}`;
-		const nextStart = Math.max(lineStart, selStart + firstDelta);
-		const nextEnd = Math.max(nextStart, selEnd + totalDelta);
-		void applyEdit(next, nextStart, nextEnd);
-	}
-
-	function openLinkDialog() {
-		if (disabled || mode !== 'write') return;
-		syncSelection();
-		savedStart = selStart;
-		savedEnd = selEnd;
-		linkText = value.slice(savedStart, savedEnd);
-		linkUrl = '';
-		dialogError = null;
-		activeDialog = 'link';
-	}
-
-	function openImageDialog() {
-		if (disabled || mode !== 'write') return;
-		syncSelection();
-		savedStart = selStart;
-		savedEnd = selEnd;
-		imageUrl = '';
-		dialogError = null;
-		activeDialog = 'image';
-	}
-
-	function closeDialog() {
+		const next = value.slice(0, savedStart) + snippet + value.slice(savedEnd);
+		if (next.length > maxlength) {
+			dialogError = `Adding this exceeds the ${maxlength}-character limit.`;
+			return;
+		}
+		const caret = savedStart + snippet.length;
 		activeDialog = null;
-		dialogError = null;
-	}
+		void applyResult({ value: next, selStart: caret, selEnd: caret });
+	};
 
-	function insertLink() {
-		const url = linkUrl.trim();
-		if (!/^https?:\/\//i.test(url)) {
-			dialogError = 'URL must start with http:// or https://';
-			return;
+	const toolbarButtons = $derived([
+		{
+			id: 'heading',
+			label: 'H',
+			title: 'Cycle heading (# / ## / ###)',
+			ariaLabel: 'Cycle heading',
+			requiresSelection: false,
+			action: () =>
+				void applyResult(
+					transformLinesText(
+						value,
+						clampedStart,
+						clampedEnd,
+						(line) => cycleHeadingLine(line),
+						() => false,
+						maxlength
+					)
+				)
+		},
+		{
+			id: 'bold',
+			label: 'B',
+			title: 'Bold (select text first)',
+			ariaLabel: 'Bold selected text',
+			requiresSelection: true,
+			extraClass: 'font-bold',
+			action: () =>
+				void applyResult(wrapSelectionText(value, clampedStart, clampedEnd, '**', '**', maxlength))
+		},
+		{
+			id: 'italic',
+			label: 'I',
+			title: 'Italic (select text first)',
+			ariaLabel: 'Italicize selected text',
+			requiresSelection: true,
+			extraClass: 'italic',
+			action: () =>
+				void applyResult(wrapSelectionText(value, clampedStart, clampedEnd, '*', '*', maxlength))
+		},
+		{
+			id: 'code',
+			label: '</>',
+			title: 'Inline code (select text first)',
+			ariaLabel: 'Format selected text as code',
+			requiresSelection: true,
+			extraClass: 'font-mono',
+			action: () =>
+				void applyResult(wrapSelectionText(value, clampedStart, clampedEnd, '`', '`', maxlength))
+		},
+		{
+			id: 'list',
+			label: '• List',
+			title: 'Toggle bullet list',
+			ariaLabel: 'Toggle bullet list',
+			requiresSelection: false,
+			action: () =>
+				void applyResult(
+					transformLinesText(
+						value,
+						clampedStart,
+						clampedEnd,
+						toggleBulletLine,
+						(lines) => lines.every((l) => l.startsWith('- ')),
+						maxlength
+					)
+				)
+		},
+		{
+			id: 'quote',
+			label: '> Quote',
+			title: 'Toggle quote',
+			ariaLabel: 'Toggle blockquote',
+			requiresSelection: false,
+			action: () =>
+				void applyResult(
+					transformLinesText(
+						value,
+						clampedStart,
+						clampedEnd,
+						toggleQuoteLine,
+						(lines) => lines.every((l) => l.startsWith('>')),
+						maxlength
+					)
+				)
+		},
+		{
+			id: 'link',
+			label: 'Link',
+			title: 'Insert link',
+			ariaLabel: 'Insert link',
+			requiresSelection: false,
+			action: () => openDialog('link')
+		},
+		{
+			id: 'image',
+			label: 'Image',
+			title: 'Insert image from URL or Google Drive',
+			ariaLabel: 'Insert image',
+			requiresSelection: false,
+			action: () => openDialog('image')
 		}
-		const label = linkText.trim() || url;
-		const inserted = `[${label}](${url})`;
-		const next = `${value.slice(0, savedStart)}${inserted}${value.slice(savedEnd)}`;
-		const cursor = savedStart + inserted.length;
-		closeDialog();
-		void applyEdit(next, cursor, cursor);
-	}
-
-	function insertImage() {
-		const url = imageUrl.trim();
-		if (!/^https?:\/\//i.test(url)) {
-			dialogError = 'Image URL must start with http:// or https://';
-			return;
-		}
-		if (/^https?:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\//i.test(url)) {
-			dialogError =
-				'This is a Google Drive folder link. Please paste the share link of an individual image file (/file/d/...).';
-			return;
-		}
-		const before = value.slice(0, savedStart);
-		const after = value.slice(savedEnd);
-		const prefix = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
-		const inserted = `${prefix}![](${url})\n`;
-		const next = `${before}${inserted}${after}`;
-		const cursor = savedStart + inserted.length;
-		closeDialog();
-		void applyEdit(next, cursor, cursor);
-	}
-
-	let boxBgClass = $derived(surfaceBg === 'surface' ? 'bg-surface' : 'bg-bg');
-	let innerBgClass = $derived(surfaceBg === 'surface' ? 'bg-bg' : 'bg-surface');
+	]);
 </script>
 
-<div class={['overflow-hidden rounded-lg border border-border', boxBgClass]}>
-	<!-- Toolbar -->
+<div
+	class={[
+		'overflow-hidden rounded-lg border border-border focus-within:border-accent',
+		surfaceBg === 'surface' ? 'bg-surface' : 'bg-bg'
+	]}
+>
 	<div
-		class={[
-			'flex flex-wrap items-center justify-between gap-2 border-b border-border px-2.5 py-1.5',
-			innerBgClass
-		]}
+		class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface/40 px-2.5 py-1.5"
 	>
 		<div class="flex flex-wrap items-center gap-1">
-			<!-- Selection-only formatting group -->
-			<button
-				type="button"
-				disabled={disabled || mode !== 'write' || !hasSelection}
-				onmousedown={(e: MouseEvent) => e.preventDefault()}
-				onclick={cycleHeading}
-				title="Heading (select text first, click to cycle H1 → H2 → H3 → Normal)"
-				class="rounded px-2 py-1 text-xs font-bold text-text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-35"
-			>
-				H
-			</button>
-			<button
-				type="button"
-				disabled={disabled || mode !== 'write' || !hasSelection}
-				onmousedown={(e: MouseEvent) => e.preventDefault()}
-				onclick={() => wrapSelection('**', '**')}
-				title="Bold (select text first)"
-				class="rounded px-2 py-1 text-xs font-bold text-text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-35"
-			>
-				B
-			</button>
-			<button
-				type="button"
-				disabled={disabled || mode !== 'write' || !hasSelection}
-				onmousedown={(e: MouseEvent) => e.preventDefault()}
-				onclick={() => wrapSelection('*', '*')}
-				title="Italic (select text first)"
-				class="rounded px-2 py-1 text-xs italic font-semibold text-text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-35"
-			>
-				I
-			</button>
-			<button
-				type="button"
-				disabled={disabled || mode !== 'write' || !hasSelection}
-				onmousedown={(e: MouseEvent) => e.preventDefault()}
-				onclick={() => wrapSelection('`', '`')}
-				title="Inline code (select text first)"
-				class="rounded px-2 py-1 font-mono text-xs text-text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-35"
-			>
-				&lt;/&gt;
-			</button>
-
-			<span class="mx-1 h-4 w-px bg-border"></span>
-
-			<!-- Line-prefix group -->
-			<button
-				type="button"
-				disabled={disabled || mode !== 'write'}
-				onmousedown={(e: MouseEvent) => e.preventDefault()}
-				onclick={cycleBulletList}
-				title="Bullet list (click repeatedly to indent)"
-				class="rounded px-2 py-1 text-xs font-medium text-text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-35"
-			>
-				• List
-			</button>
-			<button
-				type="button"
-				disabled={disabled || mode !== 'write'}
-				onmousedown={(e: MouseEvent) => e.preventDefault()}
-				onclick={toggleQuote}
-				title="Quote"
-				class="rounded px-2 py-1 text-xs font-medium text-text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-35"
-			>
-				❝ Quote
-			</button>
-
-			<span class="mx-1 h-4 w-px bg-border"></span>
-
-			<!-- Dialog insert group -->
-			<button
-				type="button"
-				disabled={disabled || mode !== 'write'}
-				onmousedown={(e: MouseEvent) => e.preventDefault()}
-				onclick={openLinkDialog}
-				title="Insert link"
-				class="rounded px-2 py-1 text-xs font-medium text-text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-35"
-			>
-				🔗 Link
-			</button>
-			<button
-				type="button"
-				disabled={disabled || mode !== 'write'}
-				onmousedown={(e: MouseEvent) => e.preventDefault()}
-				onclick={openImageDialog}
-				title="Insert image URL"
-				class="rounded px-2 py-1 text-xs font-medium text-text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-35"
-			>
-				🖼️ Image
-			</button>
+			{#each toolbarButtons as btn (btn.id)}
+				{@const btnDisabled =
+					disabled || mode === 'preview' || (btn.requiresSelection && !hasSelection)}
+				<button
+					type="button"
+					disabled={btnDisabled}
+					title={btn.title}
+					aria-label={btn.ariaLabel}
+					onmousedown={(e) => {
+						e.preventDefault();
+						btn.action();
+					}}
+					class={[
+						'cursor-pointer rounded px-2 py-0.5 text-xs text-text-muted transition-colors hover:bg-surface-hover hover:text-text focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40',
+						btn.extraClass ?? ''
+					]}
+				>
+					{btn.label}
+				</button>
+			{/each}
 		</div>
 
-		<!-- Write / Preview toggle -->
-		<div class="flex items-center rounded-md border border-border bg-bg p-0.5 text-[11px]">
+		<div
+			class="flex items-center rounded-md border border-border bg-bg p-0.5 text-[11px]"
+			role="tablist"
+			aria-label="Editor view"
+		>
 			<button
 				type="button"
+				role="tab"
+				aria-selected={mode === 'write'}
 				onclick={() => (mode = 'write')}
 				class={[
-					'rounded px-2 py-0.5 font-medium transition-colors',
-					mode === 'write' ? 'bg-accent text-white' : 'text-text-muted hover:text-text'
+					'cursor-pointer rounded px-2 py-0.5 transition-colors',
+					mode === 'write' ? 'bg-accent font-medium text-white' : 'text-text-muted hover:text-text'
 				]}
 			>
 				Write
 			</button>
 			<button
 				type="button"
+				role="tab"
+				aria-selected={mode === 'preview'}
 				onclick={() => {
-					closeDialog();
+					activeDialog = null;
 					mode = 'preview';
 				}}
 				class={[
-					'rounded px-2 py-0.5 font-medium transition-colors',
-					mode === 'preview' ? 'bg-accent text-white' : 'text-text-muted hover:text-text'
+					'cursor-pointer rounded px-2 py-0.5 transition-colors',
+					mode === 'preview'
+						? 'bg-accent font-medium text-white'
+						: 'text-text-muted hover:text-text'
 				]}
 			>
 				Preview
@@ -349,100 +270,38 @@
 		</div>
 	</div>
 
-	<!-- Inline Insert Dialog -->
-	{#if activeDialog === 'link'}
-		<div class="space-y-2 border-b border-border bg-surface-hover/50 p-3 text-xs">
-			<p class="font-semibold text-text">Insert Link</p>
-			<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-				<input
-					type="text"
-					bind:value={linkText}
-					placeholder="Display text (optional)"
-					class="rounded border border-border bg-bg px-2.5 py-1.5 text-xs text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
-				/>
-				<input
-					type="url"
-					bind:value={linkUrl}
-					placeholder="https://learn.microsoft.com/..."
-					class="rounded border border-border bg-bg px-2.5 py-1.5 text-xs text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
-				/>
-			</div>
-			{#if dialogError}
-				<p class="text-[11px] text-red-400">{dialogError}</p>
-			{/if}
-			<div class="flex justify-end gap-2">
-				<button
-					type="button"
-					onclick={closeDialog}
-					class="rounded border border-border bg-bg px-2.5 py-1 text-xs text-text-muted hover:text-text"
-				>
-					Cancel
-				</button>
-				<button
-					type="button"
-					onclick={insertLink}
-					class="rounded bg-accent px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
-				>
-					Insert
-				</button>
-			</div>
-		</div>
-	{:else if activeDialog === 'image'}
-		<div class="space-y-2 border-b border-border bg-surface-hover/50 p-3 text-xs">
-			<p class="font-semibold text-text">Insert Image URL</p>
-			<input
-				type="url"
-				bind:value={imageUrl}
-				placeholder="https://example.com/diagram.png"
-				class="w-full rounded border border-border bg-bg px-2.5 py-1.5 text-xs text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
-			/>
-			{#if dialogError}
-				<p class="text-[11px] text-red-400">{dialogError}</p>
-			{/if}
-			<div class="flex justify-end gap-2">
-				<button
-					type="button"
-					onclick={closeDialog}
-					class="rounded border border-border bg-bg px-2.5 py-1 text-xs text-text-muted hover:text-text"
-				>
-					Cancel
-				</button>
-				<button
-					type="button"
-					onclick={insertImage}
-					class="rounded bg-accent px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
-				>
-					Insert
-				</button>
-			</div>
-		</div>
+	{#if activeDialog}
+		<MarkdownInsertDialog
+			kind={activeDialog}
+			bind:linkText
+			bind:url={dialogUrl}
+			error={dialogError}
+			onsubmit={submitDialog}
+			oncancel={() => (activeDialog = null)}
+		/>
 	{/if}
 
-	<!-- Editor or Preview -->
 	{#if mode === 'write'}
 		<textarea
 			bind:this={textareaEl}
 			bind:value
-			{maxlength}
 			{rows}
-			{placeholder}
+			{maxlength}
 			{disabled}
+			{placeholder}
 			onselect={syncSelection}
+			onclick={syncSelection}
 			onkeyup={syncSelection}
-			onmouseup={syncSelection}
-			oninput={syncSelection}
-			onfocus={syncSelection}
 			class={[
-				compact ? 'px-3 py-2 text-xs' : 'px-3.5 py-2.5 text-sm',
-				'block w-full bg-transparent text-text placeholder:text-text-muted/60 focus:outline-none disabled:opacity-60'
-			]}
-		></textarea>
+				'w-full resize-y bg-transparent px-3 py-2 text-text placeholder:text-text-muted/70 focus:outline-none',
+				compact ? 'text-xs' : 'text-sm'
+			]}></textarea>
 	{:else}
-		<div class={[compact ? 'min-h-16 px-3 py-2' : 'min-h-22 px-3.5 py-2.5']}>
+		<div class="min-h-[4.5rem] px-3 py-2.5">
 			{#if value.trim()}
 				<NoteMarkdown content={value} {compact} />
 			{:else}
-				<p class="text-xs italic text-text-muted">Nothing to preview yet.</p>
+				<p class="text-xs text-text-muted italic">Nothing to preview yet.</p>
 			{/if}
 		</div>
 	{/if}

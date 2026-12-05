@@ -1,71 +1,82 @@
 mod config;
-mod error;
+mod extractors;
 mod models;
 mod repositories;
 mod routes;
+mod services;
 mod state;
 
 use std::net::SocketAddr;
 
-use axum::http::{HeaderName, HeaderValue, Method, header};
-use sqlx::postgres::PgPoolOptions;
-use tower_http::{cors::CorsLayer, trace::TraceLayer};
-use tracing_subscriber::{EnvFilter, fmt};
+use thiserror::Error;
+use tower_http::trace::TraceLayer;
 
-use crate::{config::Config, error::AppError, state::AppState};
+use crate::{
+    config::{Config, ConfigError},
+    state::AppState,
+};
+
+#[derive(Debug, Error)]
+#[non_exhaustive]
+enum StartupError {
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+
+    #[error("failed to bind {addr}")]
+    Bind {
+        addr: SocketAddr,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("server error")]
+    Serve(#[from] std::io::Error),
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sig) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sig.recv().await;
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
+    tracing::info!("shutdown signal received, draining connections");
+}
 
 #[tokio::main]
-async fn main() -> Result<(), AppError> {
+async fn main() -> Result<(), StartupError> {
     dotenvy::dotenv().ok();
 
-    fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("backend=debug,tower_http=debug,info")),
-        )
-        .init();
+    let config = Config::from_env().await?;
 
-    let config = Config::from_env()?;
-
-    let pool = PgPoolOptions::new()
-        .max_connections(10)
-        .connect(&config.database_url)
-        .await?;
-
-    let origins = config
-        .cors_origins
-        .iter()
-        .map(|raw| {
-            raw.parse::<HeaderValue>()
-                .map_err(|_| AppError::Config(format!("invalid CORS_ORIGIN entry: {raw}")))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let cors = CorsLayer::new()
-        .allow_origin(origins)
-        .allow_methods([
-            Method::GET,
-            Method::POST,
-            Method::PUT,
-            Method::DELETE,
-            Method::OPTIONS,
-        ])
-        .allow_headers([header::CONTENT_TYPE, HeaderName::from_static("x-client-id")]);
-
-    let app = routes::create_router(AppState::new(pool))
-        .layer(cors)
+    let app = routes::create_router(AppState::new(config.db, config.note_max_depth))
+        .layer(config.cors)
         .layer(TraceLayer::new_for_http());
 
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
-    tracing::info!("listening on http://{addr}");
+    tracing::info!(rust_log = %config.rust_log, "listening on http://{addr}");
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
-        .map_err(|err| AppError::Config(format!("failed to bind {addr}: {err}")))?;
+        .map_err(|source| StartupError::Bind { addr, source })?;
 
     axum::serve(listener, app)
-        .await
-        .map_err(|err| AppError::Config(format!("server error: {err}")))?;
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
 
     Ok(())
 }

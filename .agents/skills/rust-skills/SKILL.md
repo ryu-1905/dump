@@ -77,6 +77,7 @@ If `rules/` is not next to this file (a single-file install), fetch a rule from 
 ### 2. Error Handling (CRITICAL)
 
 - [`err-thiserror-lib`](rules/err-thiserror-lib.md) - Use `thiserror` for library error types
+- [`err-modular-thiserror`](rules/err-modular-thiserror.md) - Structure `thiserror` errors modularly near their unit of fallibility with layered structs, `Kind` enums, and `#[non_exhaustive]`
 - [`err-anyhow-app`](rules/err-anyhow-app.md) - Use `anyhow` for application error handling
 - [`err-result-over-panic`](rules/err-result-over-panic.md) - Return `Result<T, E>` for recoverable errors; panic only for bugs and unrecoverable state
 - [`err-context-chain`](rules/err-context-chain.md) - Add context with `.context()` or `.with_context()`
