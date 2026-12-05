@@ -63,13 +63,9 @@ async fn main() -> Result<(), StartupError> {
 
     let config = Config::from_env().await?;
 
-    let app = routes::create_router(AppState::new(
-        config.db,
-        config.note_max_depth,
-        config.image_storage_dir,
-    ))
-    .layer(config.cors)
-    .layer(TraceLayer::new_for_http());
+    let app = routes::create_router(AppState::new(config.db, config.note_max_depth))
+        .layer(config.cors)
+        .layer(TraceLayer::new_for_http());
 
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     tracing::info!(rust_log = %config.rust_log, "listening on http://{addr}");

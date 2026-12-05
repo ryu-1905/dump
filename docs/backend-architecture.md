@@ -25,12 +25,12 @@ This document describes the technology stack, folder structure, request flow, an
 ```text
 backend/
 ├── Cargo.toml
-├── migrations/                                     # Ordered SQLx PostgreSQL migrations (init -> v3.4)
+├── migrations/                                     # Ordered SQLx PostgreSQL migrations (init -> v3.5)
 ├── seeds/                                          # Idempotent v3+ seed SQL scripts
 └── src/
     ├── main.rs                                     # Config load, router, CorsLayer, TraceLayer, graceful shutdown
     ├── config.rs                                   # Config::from_env() (masked PG password, pool timeouts, CORS, ports)
-    ├── state.rs                                    # AppState { pool, note_max_depth, image_storage_dir }
+    ├── state.rs                                    # AppState { pool, note_max_depth }
     ├── extractors/
     │   └── client_id.rs                            # ClientId extractor & CLIENT_ID_HEADER validation
     ├── models/

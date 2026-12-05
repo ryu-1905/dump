@@ -1,4 +1,4 @@
-use std::{env, num::ParseIntError, path::PathBuf, str::FromStr, time::Duration};
+use std::{env, num::ParseIntError, str::FromStr, time::Duration};
 
 use axum::http::{HeaderValue, Method, header, header::InvalidHeaderValue};
 use sqlx::{
@@ -77,7 +77,6 @@ pub struct Config {
     pub port: u16,
     pub cors: CorsLayer,
     pub note_max_depth: u32,
-    pub image_storage_dir: PathBuf,
 }
 
 fn require_env(name: &'static str) -> Result<String, ConfigError> {
@@ -225,8 +224,6 @@ impl Config {
         let cors = build_cors_layer()?;
         let note_max_depth: u32 = parse_nonzero_int_env("NOTE_MAX_DEPTH")?;
         tracing::debug!(note_max_depth, "loaded note max depth");
-        let image_storage_dir = PathBuf::from(require_env("IMAGE_STORAGE_DIR")?);
-        tracing::debug!(?image_storage_dir, "loaded image storage directory");
 
         Ok(Self {
             rust_log,
@@ -234,7 +231,6 @@ impl Config {
             port,
             cors,
             note_max_depth,
-            image_storage_dir,
         })
     }
 }

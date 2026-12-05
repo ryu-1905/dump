@@ -365,12 +365,12 @@ Computes the score report on the fly for a mock exam from current `client_answer
 
 ### 9. Get Image File
 
-Streams an image file from disk (`IMAGE_STORAGE_DIR`) by its canonical `images.id`. Does **not** require `X-Client-Id` so standard `<img>` tags can load images directly.
+Streams an image stored in PostgreSQL (`images.data`) by its canonical `images.id`. Does **not** require `X-Client-Id` so standard `<img>` tags can load images directly.
 
 - **Method & Path:** `GET /image/:id`
 - **Path Parameters:**
-  - `id`: Image identifier (e.g. `mb-330-q141_img1`).
-- **Response (`200 OK` / `304 Not Modified`):** Raw binary image bytes with `Content-Type`, `Cache-Control: public, max-age=86400`, `ETag`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`.
+  - `id`: Image identifier (e.g. `mb-330-q052_img1`).
+- **Response (`200 OK` / `304 Not Modified`):** Raw binary image bytes with `Content-Type`, `Cache-Control: public, max-age=86400`, strong `ETag` (`"<sha256>"`, skipping `BYTEA` transfer on `304`), `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`.
 
 ---
 

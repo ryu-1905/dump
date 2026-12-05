@@ -62,9 +62,10 @@ erDiagram
 
     images {
         text id PK
-        text file_path
         text mime_type
         text alt
+        bytea data
+        text sha256 "GENERATED"
         timestamptz created_at
     }
 
@@ -197,7 +198,7 @@ clients (id PK)
   ```
 - **Localized JSONB Objects (`{ "en": ..., "vi"?: ... }`):** Bilingual fields (`exams.description`, `topics.name`, `case_studies.title`, `mock_exams.title`, `questions.prompt`, `questions.explanation`, `questions.keywords`, plus nested `sections` and `spec` labels/texts) are stored as single `JSONB` objects with a required `"en"` key and optional `"vi"` key.
 - **Normalized `case_studies` Table:** Stores shared scenario context (`sections` JSONB array `[{ id, title: { en, vi? }, content: { en, vi? } }]`) once per case study so multi-question scenarios render in a Microsoft-style tabbed split pane without duplicating content.
-- **Normalized `images` Table & Join Tables (`question_images`, `case_study_images`):** Stores image metadata (`id`, `file_path`, `mime_type`, `alt`) once per file on disk (`IMAGE_STORAGE_DIR`) and serves bytes via `GET /image/{id}`. `question_images.image_id` and `case_study_images.image_id` use `ON DELETE RESTRICT` so PostgreSQL blocks deleting an image while any question or case study still references it, and lets admins query which inline `<img src="/image/<id>" ... />` tags need updating before deleting.
+- **Normalized `images` Table & Join Tables (`question_images`, `case_study_images`):** Stores image bytes (`data BYTEA`, `STORAGE EXTERNAL`), generated `sha256` hash (`GENERATED ALWAYS ... STORED`), `mime_type`, and `alt` directly in PostgreSQL and serves bytes via `GET /image/{id}` with strong `ETag` (`304 Not Modified` skips reading `data`). `question_images.image_id` and `case_study_images.image_id` use `ON DELETE RESTRICT` so PostgreSQL blocks deleting an image while any question or case study still references it, and lets admins query which inline `<img src="/image/<id>" ... />` tags need updating before deleting.
 - **Polymorphic Array `questions.answer_key` and `client_answers.submitted_answer`:**
   - `single_choice`: `spec = { "options": [{ "id", "label", "text": { "en", "vi"? } }] }`, `answer_key = ["b"]` (1 element, `max_points = 1`), `submitted_answer = ["b"]`.
   - `multiple_choice`: `spec = { "options": [...], "requiredCount": 2 }`, `answer_key = ["b", "d"]` (`>= 2` elements, `max_points >= 1`), `submitted_answer = ["b", "d"]`.
@@ -206,7 +207,7 @@ clients (id PK)
   - `simulation`: `spec = {}`, `answer_key = NULL`, `max_points = 0` (frontend shows step-by-step explanation directly).
 - **3NF Child Tables (`client_answers`, `client_question_flags`, `question_notes`):** Reference `questions(id)` directly without redundant `exam_id` or `question_index` columns.
 - **Independent `client_question_flags` Table ("Mark for review"):** Kept separate from `client_answers` so users can flag or unflag any question **both before and after answering**, while keeping `client_answers` strictly for submitted answers.
-- **Inline HTML Images (`<img src="/image/<id>" ... />`):** `questions.prompt`, `questions.explanation`, and `case_studies.sections` embed `<img src="/image/<id>" alt="..." loading="lazy" />` directly in HTML strings (frontend prefixes `PUBLIC_API_BASE_URL` before `/image/`), rather than storing `BYTEA` blobs in PostgreSQL.
+- **Inline HTML Images (`<img src="/image/<id>" ... />`):** `questions.prompt`, `questions.explanation`, and `case_studies.sections` embed `<img src="/image/<id>" alt="..." loading="lazy" />` directly in HTML strings (frontend prefixes `PUBLIC_API_BASE_URL` before `/image/`), while binary image bytes live once in `images.data` (`BYTEA`).
 - **Per-Client Isolation (`clients.id TEXT`):** `clients` registers each active `X-Client-Id` and enforces `ON UPDATE CASCADE` to `client_exam_progress`, `client_answers`, `client_question_flags`, `question_notes`, and `question_note_votes`.
 
 ---

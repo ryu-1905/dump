@@ -110,9 +110,7 @@ impl From<ImageError> for ApiError {
             ImageError::NotFound { .. } | ImageError::FileNotFound { .. } => {
                 Self::NotFound(err.to_string())
             }
-            ImageError::InvalidPath { .. } | ImageError::Io { .. } | ImageError::Repo(_) => {
-                Self::Internal(format!("failed to load image: {err:?}"))
-            }
+            ImageError::Repo(_) => Self::Internal(format!("failed to load image: {err:?}")),
         }
     }
 }

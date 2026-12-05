@@ -24,7 +24,7 @@ pub fn router() -> Router<AppState> {
     )
 }
 
-/// `GET /image/{id}` — reads an image file from disk and streams it with caching and security headers.
+/// `GET /image/{id}` — streams an image from PostgreSQL with SHA-256 ETag caching and security headers.
 async fn get_image_handler(
     State(state): State<AppState>,
     Path(image_id): Path<String>,
@@ -34,28 +34,22 @@ async fn get_image_handler(
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok());
 
-    let payload = match services::image::get_image_file(
-        &state.pool,
-        &state.image_storage_dir,
-        &image_id,
-        if_none_match,
-    )
-    .await?
-    {
-        ImageResult::NotModified { etag } => {
-            let etag_header = HeaderValue::from_str(&etag)
-                .unwrap_or_else(|_| HeaderValue::from_static("W/\"0\""));
-            return Ok((
-                StatusCode::NOT_MODIFIED,
-                [
-                    (header::ETAG, etag_header),
-                    (header::CACHE_CONTROL, CACHE_CONTROL_VALUE),
-                ],
-            )
-                .into_response());
-        }
-        ImageResult::Ok(payload) => payload,
-    };
+    let payload =
+        match services::image::get_image_file(&state.pool, &image_id, if_none_match).await? {
+            ImageResult::NotModified { etag } => {
+                let etag_header = HeaderValue::from_str(&etag)
+                    .unwrap_or_else(|_| HeaderValue::from_static("W/\"0\""));
+                return Ok((
+                    StatusCode::NOT_MODIFIED,
+                    [
+                        (header::ETAG, etag_header),
+                        (header::CACHE_CONTROL, CACHE_CONTROL_VALUE),
+                    ],
+                )
+                    .into_response());
+            }
+            ImageResult::Ok(payload) => payload,
+        };
 
     let etag_header = HeaderValue::from_str(&payload.etag)
         .unwrap_or_else(|_| HeaderValue::from_static("W/\"0\""));
