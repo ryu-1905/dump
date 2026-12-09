@@ -5,6 +5,7 @@ import type {
 	ExamQuestion,
 	LocalizedText,
 	QuestionNavItem,
+	QuestionSeries,
 	QuestionType
 } from '#lib/types/question';
 
@@ -67,11 +68,21 @@ export interface ExamCaseStudySummary {
 	readonly continueQuestionIndex?: number | null;
 }
 
+export interface ExamQuestionSeriesSummary {
+	readonly id: string;
+	readonly title: LocalizedText;
+	readonly questionCount: number;
+	readonly answeredCount?: number;
+	readonly startQuestionIndex?: number;
+	readonly continueQuestionIndex?: number | null;
+}
+
 export interface ExamDetail extends ExamSummary {
 	readonly description: LocalizedText;
 	readonly topics: readonly ExamTopic[];
 	readonly questionTypes: readonly ExamQuestionTypeSummary[];
 	readonly caseStudies: readonly ExamCaseStudySummary[];
+	readonly questionSeries: readonly ExamQuestionSeriesSummary[];
 	readonly mockExams: readonly ExamMockExamSummary[];
 }
 
@@ -81,6 +92,7 @@ export interface ExamQuestionPayload {
 	readonly currentIndex: number;
 	readonly question: ExamQuestion;
 	readonly caseStudy?: CaseStudy | null;
+	readonly questionSeries?: QuestionSeries | null;
 	readonly answer: ExamAnswerRecord | null;
 	readonly isFlagged: boolean;
 	readonly navItems: readonly QuestionNavItem[];

@@ -124,6 +124,7 @@ pub async fn get_exam_overview(
         last_question_id,
         topic_rows,
         case_study_rows,
+        question_series_rows,
         mock_exam_rows,
         mock_question_rows,
         question_rows,
@@ -146,6 +147,11 @@ pub async fn get_exam_overview(
         },
         async {
             exam_repo::list_case_studies(pool, exam_id)
+                .await
+                .map_err(ExamError::from)
+        },
+        async {
+            exam_repo::list_question_series(pool, exam_id)
                 .await
                 .map_err(ExamError::from)
         },
@@ -183,6 +189,7 @@ pub async fn get_exam_overview(
         last_question_id: last_question_id.as_deref(),
         topic_rows,
         case_study_rows,
+        question_series_rows,
         mock_exam_rows,
         mock_question_rows: &mock_question_rows,
         question_rows: &question_rows,

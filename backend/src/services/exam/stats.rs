@@ -4,12 +4,12 @@ use crate::{
     models::{
         common::QuestionType,
         exam::{
-            ExamCaseStudySummary, ExamDetail, ExamMockExamSummary, ExamQuestionTypeSummary,
-            ExamSummary, ExamTopic, PaginatedExamsResponse,
+            ExamCaseStudySummary, ExamDetail, ExamMockExamSummary, ExamQuestionSeriesSummary,
+            ExamQuestionTypeSummary, ExamSummary, ExamTopic, PaginatedExamsResponse,
         },
     },
     repositories::{
-        exam::{CaseStudySummaryRow, ExamRow, TopicRow},
+        exam::{CaseStudySummaryRow, ExamRow, QuestionSeriesSummaryRow, TopicRow},
         mock_exam::{MockExamQuestionRow, MockExamRow},
         question::QuestionMetaRow,
     },
@@ -144,6 +144,7 @@ pub(crate) struct OverviewInputs<'a> {
     pub(crate) last_question_id: Option<&'a str>,
     pub(crate) topic_rows: Vec<TopicRow>,
     pub(crate) case_study_rows: Vec<CaseStudySummaryRow>,
+    pub(crate) question_series_rows: Vec<QuestionSeriesSummaryRow>,
     pub(crate) mock_exam_rows: Vec<MockExamRow>,
     pub(crate) mock_question_rows: &'a [MockExamQuestionRow],
     pub(crate) question_rows: &'a [QuestionMetaRow],
@@ -158,6 +159,7 @@ pub(crate) fn assemble_overview(inputs: OverviewInputs<'_>) -> ExamDetail {
         last_question_id,
         topic_rows,
         case_study_rows,
+        question_series_rows,
         mock_exam_rows,
         mock_question_rows,
         question_rows,
@@ -176,6 +178,8 @@ pub(crate) fn assemble_overview(inputs: OverviewInputs<'_>) -> ExamDetail {
     let mut topic_stats: HashMap<&str, GroupProgress> = HashMap::with_capacity(topic_rows.len());
     let mut type_stats: HashMap<usize, GroupProgress> = HashMap::with_capacity(5);
     let mut cs_stats: HashMap<&str, GroupProgress> = HashMap::with_capacity(case_study_rows.len());
+    let mut series_stats: HashMap<&str, GroupProgress> =
+        HashMap::with_capacity(question_series_rows.len());
 
     let type_slot = |qt: QuestionType| match qt {
         QuestionType::SingleChoice => 0,
@@ -214,6 +218,15 @@ pub(crate) fn assemble_overview(inputs: OverviewInputs<'_>) -> ExamDetail {
 
         if let Some(cs_id) = q.case_study_id.as_deref() {
             cs_stats.entry(cs_id).or_default().record(
+                q.question_index,
+                is_answered,
+                is_gradable,
+                last_question_index,
+            );
+        }
+
+        if let Some(series_id) = q.series_id.as_deref() {
+            series_stats.entry(series_id).or_default().record(
                 q.question_index,
                 is_answered,
                 is_gradable,
@@ -290,6 +303,22 @@ pub(crate) fn assemble_overview(inputs: OverviewInputs<'_>) -> ExamDetail {
             .then_with(|| a.id.cmp(&b.id))
     });
 
+    let question_series: Vec<ExamQuestionSeriesSummary> = question_series_rows
+        .into_iter()
+        .filter_map(|series| {
+            let stats = series_stats.get(series.id.as_str()).copied()?;
+            stats.start_question_index?;
+            Some(ExamQuestionSeriesSummary {
+                id: series.id,
+                title: series.title.0,
+                question_count: stats.question_count,
+                answered_count: Some(stats.answered_count),
+                start_question_index: stats.start_question_index,
+                continue_question_index: stats.continue_question_index,
+            })
+        })
+        .collect();
+
     let mut mock_question_map: HashMap<&str, Vec<&QuestionMetaRow>> =
         HashMap::with_capacity(mock_exam_rows.len());
     for link in mock_question_rows {
@@ -350,6 +379,7 @@ pub(crate) fn assemble_overview(inputs: OverviewInputs<'_>) -> ExamDetail {
         topics,
         question_types,
         case_studies,
+        question_series,
         mock_exams,
     }
 }
@@ -444,6 +474,7 @@ mod tests {
                 id: "q1".to_string(),
                 topic_id: "t1".to_string(),
                 case_study_id: None,
+                series_id: None,
                 question_type: QuestionType::SingleChoice,
                 question_index: 1,
             },
@@ -451,6 +482,7 @@ mod tests {
                 id: "q2".to_string(),
                 topic_id: "t1".to_string(),
                 case_study_id: None,
+                series_id: None,
                 question_type: QuestionType::Simulation,
                 question_index: 2,
             },
@@ -460,6 +492,7 @@ mod tests {
             last_question_id: Some("q1"),
             topic_rows: topics,
             case_study_rows: vec![],
+            question_series_rows: vec![],
             mock_exam_rows: vec![],
             mock_question_rows: &[],
             question_rows: &questions,
@@ -511,6 +544,7 @@ mod tests {
                 id: "q1".to_string(),
                 topic_id: "t1".to_string(),
                 case_study_id: None,
+                series_id: Some("s1".to_string()),
                 question_type: QuestionType::SingleChoice,
                 question_index: 1,
             },
@@ -518,6 +552,7 @@ mod tests {
                 id: "q2".to_string(),
                 topic_id: "t2".to_string(),
                 case_study_id: None,
+                series_id: Some("s1".to_string()),
                 question_type: QuestionType::Hotspot,
                 question_index: 2,
             },
@@ -527,15 +562,24 @@ mod tests {
             last_question_id: Some("q2"),
             topic_rows: topics,
             case_study_rows: vec![],
+            question_series_rows: vec![QuestionSeriesSummaryRow {
+                id: "s1".to_string(),
+                title: loc("Series 1"),
+            }],
             mock_exam_rows: vec![],
             mock_question_rows: &[],
             question_rows: &questions,
-            answered_ids: &[],
+            answered_ids: &["q1".to_string()],
         });
         assert_eq!(detail.topics[0].continue_question_index, None);
         assert_eq!(detail.topics[1].continue_question_index, Some(2));
         assert_eq!(detail.question_types[0].continue_question_index, None);
         assert_eq!(detail.question_types[1].continue_question_index, Some(2));
+        assert_eq!(detail.question_series.len(), 1);
+        assert_eq!(detail.question_series[0].question_count, 2);
+        assert_eq!(detail.question_series[0].answered_count, Some(1));
+        assert_eq!(detail.question_series[0].start_question_index, Some(1));
+        assert_eq!(detail.question_series[0].continue_question_index, Some(2));
     }
 
     #[test]

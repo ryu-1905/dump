@@ -103,6 +103,7 @@ pub enum PracticeScope {
     All,
     Topic(String),
     CaseStudy(Option<String>),
+    Series(Option<String>),
     QuestionType(QuestionType),
     Mock(String),
 }
@@ -123,6 +124,7 @@ impl PracticeScope {
                 .map(|v| Self::Topic(v.to_string()))
                 .ok_or(PracticeScopeError::MissingScopeId { mode: "topic" }),
             Some("case_study") => Ok(Self::CaseStudy(normalized_id.map(str::to_string))),
+            Some("series") => Ok(Self::Series(normalized_id.map(str::to_string))),
             Some("question_type") => {
                 let raw_qt = normalized_id.ok_or(PracticeScopeError::MissingScopeId {
                     mode: "question_type",
@@ -159,6 +161,7 @@ impl PracticeScope {
         &self,
         topic_id: &str,
         case_study_id: Option<&str>,
+        series_id: Option<&str>,
         question_type: QuestionType,
         in_mock: bool,
     ) -> bool {
@@ -167,6 +170,8 @@ impl PracticeScope {
             Self::Topic(tid) => topic_id == tid,
             Self::CaseStudy(None) => case_study_id.is_some(),
             Self::CaseStudy(Some(cs_id)) => case_study_id == Some(cs_id.as_str()),
+            Self::Series(None) => series_id.is_some(),
+            Self::Series(Some(sid)) => series_id == Some(sid.as_str()),
             Self::QuestionType(qt) => question_type == *qt,
             Self::Mock(_) => in_mock,
         }
@@ -230,9 +235,31 @@ mod tests {
             PracticeScope::parse(Some("case_study"), None).unwrap(),
             PracticeScope::CaseStudy(None)
         );
+        assert_eq!(
+            PracticeScope::parse(Some("series"), None).unwrap(),
+            PracticeScope::Series(None)
+        );
+        let series_one = PracticeScope::parse(Some("series"), Some("series-1")).unwrap();
+        assert_eq!(series_one, PracticeScope::Series(Some("series-1".to_string())));
+        assert!(series_one.matches_meta("t1", None, Some("series-1"), QuestionType::SingleChoice, false));
+        assert!(!series_one.matches_meta("t1", None, Some("series-2"), QuestionType::SingleChoice, false));
+        assert!(PracticeScope::Series(None).matches_meta(
+            "t1",
+            None,
+            Some("series-1"),
+            QuestionType::SingleChoice,
+            false
+        ));
+        assert!(!PracticeScope::Series(None).matches_meta(
+            "t1",
+            None,
+            None,
+            QuestionType::SingleChoice,
+            false
+        ));
         let mock = PracticeScope::parse(Some("mock"), Some("m1")).unwrap();
         assert_eq!(mock.mock_exam_id(), Some("m1"));
-        assert!(mock.matches_meta("t1", None, QuestionType::SingleChoice, true));
-        assert!(!mock.matches_meta("t1", None, QuestionType::SingleChoice, false));
+        assert!(mock.matches_meta("t1", None, None, QuestionType::SingleChoice, true));
+        assert!(!mock.matches_meta("t1", None, None, QuestionType::SingleChoice, false));
     }
 }

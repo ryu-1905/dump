@@ -9,6 +9,7 @@ import type {
 export const PRACTICE_MODES: readonly PracticeMode[] = [
 	'topic',
 	'case_study',
+	'series',
 	'question_type',
 	'mock'
 ];

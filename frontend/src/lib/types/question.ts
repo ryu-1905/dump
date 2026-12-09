@@ -3,7 +3,7 @@ export type QuestionType =
 
 export type QuestionFilter = 'all' | 'wrong' | 'flagged';
 
-export type PracticeMode = 'all' | 'topic' | 'case_study' | 'question_type' | 'mock';
+export type PracticeMode = 'all' | 'topic' | 'case_study' | 'series' | 'question_type' | 'mock';
 
 export interface PracticeScopeParams {
 	readonly mode?: PracticeMode | null;
@@ -82,10 +82,17 @@ export interface CaseStudy {
 	readonly sections: readonly CaseStudySection[];
 }
 
+export interface QuestionSeries {
+	readonly id: string;
+	readonly title: LocalizedText;
+	readonly scenario?: LocalizedText | null;
+}
+
 interface ExamQuestionBase {
 	readonly id: string;
 	readonly topicId: string;
 	readonly caseStudyId?: string;
+	readonly seriesId?: string;
 	readonly index: number;
 	readonly prompt: LocalizedText;
 	readonly answerKey: AnswerValue | null;

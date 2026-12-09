@@ -118,6 +118,16 @@ Returns full metadata and per-topic progress for a single exam without loading t
       "continueQuestionIndex": null
     }
   ],
+  "questionSeries": [
+    {
+      "id": "series-1",
+      "title": { "en": "Series 1: Purchasing & Vendor Agreement", "vi": "Chuỗi 1: Mua hàng & Thỏa thuận nhà cung cấp" },
+      "questionCount": 4,
+      "answeredCount": 0,
+      "startQuestionIndex": 48,
+      "continueQuestionIndex": null
+    }
+  ],
   "mockExams": [
     {
       "id": "mock-1",
@@ -133,7 +143,7 @@ Returns full metadata and per-topic progress for a single exam without loading t
 }
 ```
 
-> **Note on `continueQuestionIndex`:** Only the single topic / question type / case study / mock exam containing `lastQuestionIndex` returns a non-null `continueQuestionIndex` (equal to `lastQuestionIndex`); all others return `null`.
+> **Note on `continueQuestionIndex`:** Only the single topic / question type / case study / question series / mock exam containing `lastQuestionIndex` returns a non-null `continueQuestionIndex` (equal to `lastQuestionIndex`); all others return `null`.
 
 ---
 
@@ -149,8 +159,8 @@ Loads one question by its actual exam question number (`q`), optionally scoped b
 | Param | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `q` | integer | `lastQuestionIndex` (in `mode=all&filter=all`) or first question in scope | Actual 1-based exam question number (`question.index`, e.g. `31`–`65` for topic `inv`). |
-| `mode` | string | omitted (`all`) | Optional mutually-exclusive practice scope: `all`, `topic`, `case_study`, `question_type`, or `mock`. |
-| `id` | string | omitted | Scope target identifier required for `topic` (`topicId`), `question_type` (`single_choice` \| `multiple_choice` \| `hotspot` \| `drag_drop` \| `simulation`), `mock` (`mockExamId`), and optional for `case_study` (omit for all Case Studies, or pass `caseStudyId`). |
+| `mode` | string | omitted (`all`) | Optional mutually-exclusive practice scope: `all`, `topic`, `case_study`, `series`, `question_type`, or `mock`. |
+| `id` | string | omitted | Scope target identifier required for `topic` (`topicId`), `question_type` (`single_choice` \| `multiple_choice` \| `hotspot` \| `drag_drop` \| `simulation`), `mock` (`mockExamId`), and optional for `case_study` / `series` (omit for all Case Studies or all Yes/No Series, or pass `caseStudyId` / `seriesId`). |
 | `filter` | string | omitted (`all`) | Optional scope filter: `all`, `wrong` (previously answered incorrectly), or `flagged` (marked for review). |
 
 - **Side Effect:** Updates `client_exam_progress.last_question_id` in PostgreSQL for `(client_id, exam_id)` when `mode` and `filter` are both `all` (omitted).
@@ -180,6 +190,7 @@ Loads one question by its actual exam question number (`q`), optionally scoped b
     ],
     "questionTypes": [],
     "caseStudies": [],
+    "questionSeries": [],
     "mockExams": []
   },
   "totalInScope": 35,
@@ -188,6 +199,7 @@ Loads one question by its actual exam question number (`q`), optionally scoped b
     "id": "mb-330-q-43",
     "topicId": "inv",
     "caseStudyId": "adventure-works",
+    "seriesId": null,
     "index": 43,
     "questionType": "single_choice",
     "prompt": { "en": "...", "vi": "..." },
@@ -211,6 +223,11 @@ Loads one question by its actual exam question number (`q`), optionally scoped b
       { "id": "overview", "title": { "en": "Overview", "vi": "Tổng quan" }, "content": { "en": "...", "vi": "..." } }
     ]
   },
+  "questionSeries": {
+    "id": "series-1",
+    "title": { "en": "Series 1: Purchasing & Vendor Agreement", "vi": "Chuỗi 1: Mua hàng & Thỏa thuận nhà cung cấp" },
+    "scenario": { "en": "...", "vi": "..." }
+  },
   "answer": {
     "questionId": "mb-330-q-43",
     "submittedAnswer": ["a"],
@@ -229,7 +246,7 @@ Loads one question by its actual exam question number (`q`), optionally scoped b
 }
 ```
 
-- `answer` is `null` if the client has not answered this question yet; `caseStudy` is omitted when the question is standalone.
+- `answer` is `null` if the client has not answered this question yet; `caseStudy` and `questionSeries` are omitted when the question is standalone.
 - `questionType` is one of `"single_choice" | "multiple_choice" | "hotspot" | "drag_drop" | "simulation"`.
 - `navItems[].status` is one of `"unanswered" | "correct" | "incorrect"`; `navItems[].isFlagged` is independent of `status`.
 - Images in `prompt`, `explanation`, and `caseStudy.sections` are embedded directly as `<img src="/image/<id>" alt="..." loading="lazy" />` and served via `GET /image/{id}`.

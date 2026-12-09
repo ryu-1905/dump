@@ -62,6 +62,21 @@ pub struct CaseStudySummaryRow {
     pub title: Json<LocalizedText>,
 }
 
+/// Summary row from `question_series`.
+#[derive(Debug, FromRow)]
+pub struct QuestionSeriesSummaryRow {
+    pub id: String,
+    pub title: Json<LocalizedText>,
+}
+
+/// Full row from `question_series` including `scenario`.
+#[derive(Debug, FromRow)]
+pub struct QuestionSeriesDetailRow {
+    pub id: String,
+    pub title: Json<LocalizedText>,
+    pub scenario: Option<Json<LocalizedText>>,
+}
+
 /// Full row from `case_studies` including `sections`.
 #[derive(Debug, FromRow)]
 pub struct CaseStudyDetailRow {
@@ -303,6 +318,54 @@ WHERE exam_id = $1 AND id = $2
     let row = sqlx::query_as::<_, CaseStudyDetailRow>(FIND_CASE_STUDY_SQL)
         .bind(exam_id)
         .bind(case_study_id)
+        .fetch_optional(pool)
+        .await?;
+    tracing::debug!(found = row.is_some(), "SQL result");
+    Ok(row)
+}
+
+/// Lists all question series for `exam_id` ordered by `sort_order ASC, id ASC`.
+pub async fn list_question_series(
+    pool: &PgPool,
+    exam_id: &str,
+) -> Result<Vec<QuestionSeriesSummaryRow>, ExamRepoError> {
+    const LIST_QUESTION_SERIES_SQL: &str = r#"
+SELECT id, title
+FROM question_series
+WHERE exam_id = $1
+ORDER BY sort_order ASC, id ASC
+"#;
+
+    tracing::debug!(sql = %LIST_QUESTION_SERIES_SQL.trim(), %exam_id, "executing SQL");
+    let rows = sqlx::query_as::<_, QuestionSeriesSummaryRow>(LIST_QUESTION_SERIES_SQL)
+        .bind(exam_id)
+        .fetch_all(pool)
+        .await?;
+    tracing::debug!(count = rows.len(), "SQL result");
+    Ok(rows)
+}
+
+/// Fetches a full question series (including `scenario`) by `(exam_id, series_id)`.
+pub async fn find_question_series(
+    pool: &PgPool,
+    exam_id: &str,
+    series_id: &str,
+) -> Result<Option<QuestionSeriesDetailRow>, ExamRepoError> {
+    const FIND_QUESTION_SERIES_SQL: &str = r#"
+SELECT id, title, scenario
+FROM question_series
+WHERE exam_id = $1 AND id = $2
+"#;
+
+    tracing::debug!(
+        sql = %FIND_QUESTION_SERIES_SQL.trim(),
+        %exam_id,
+        %series_id,
+        "executing SQL"
+    );
+    let row = sqlx::query_as::<_, QuestionSeriesDetailRow>(FIND_QUESTION_SERIES_SQL)
+        .bind(exam_id)
+        .bind(series_id)
         .fetch_optional(pool)
         .await?;
     tracing::debug!(found = row.is_some(), "SQL result");

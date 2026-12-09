@@ -9,6 +9,7 @@
 	import QuestionCard from '#lib/components/practice/QuestionCard.svelte';
 	import QuestionNavigatorDrawer from '#lib/components/practice/QuestionNavigatorDrawer.svelte';
 	import QuestionNotesCard from '#lib/components/practice/QuestionNotesCard.svelte';
+	import QuestionSeriesPanel from '#lib/components/practice/QuestionSeriesPanel.svelte';
 	import ScopeBadges from '#lib/components/practice/ScopeBadges.svelte';
 	import SubmitMockConfirmModal from '#lib/components/practice/SubmitMockConfirmModal.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -66,6 +67,18 @@
 			? (session.exam?.caseStudies.find((cs) => cs.id === scopeIdParam) ?? null)
 			: null
 	);
+	let activeSeries = $derived(
+		modeParam === 'series' && scopeIdParam
+			? (session.exam?.questionSeries.find((s) => s.id === scopeIdParam) ?? null)
+			: null
+	);
+	let currentSeries = $derived(
+		session.currentSeries ??
+			(session.currentQuestion?.seriesId
+				? (session.exam?.questionSeries.find((s) => s.id === session.currentQuestion?.seriesId) ??
+					null)
+				: null)
+	);
 	let maxExamQuestionIndex = $derived(
 		session.exam
 			? Math.max(
@@ -112,6 +125,18 @@
 			return {
 				total: session.exam.caseStudies.reduce((sum, cs) => sum + cs.questionCount, 0),
 				answered: session.exam.caseStudies.reduce((sum, cs) => sum + (cs.answeredCount ?? 0), 0)
+			};
+		}
+		if (activeSeries) {
+			return {
+				total: activeSeries.questionCount,
+				answered: activeSeries.answeredCount ?? 0
+			};
+		}
+		if (modeParam === 'series') {
+			return {
+				total: session.exam.questionSeries.reduce((sum, s) => sum + s.questionCount, 0),
+				answered: session.exam.questionSeries.reduce((sum, s) => sum + (s.answeredCount ?? 0), 0)
 			};
 		}
 		return { total: session.exam.totalQuestions, answered: session.answeredCount };
@@ -187,12 +212,22 @@
 		if (modeParam === 'case_study' && !scopeIdParam) {
 			badges.push({ label: 'All Case Studies' });
 		}
+		if (modeParam === 'series' && !scopeIdParam) {
+			badges.push({ label: 'All Yes/No Series' });
+		}
 		if (session.currentCaseStudy) {
 			const title =
 				headerState.showVi && session.currentCaseStudy.title.vi
 					? session.currentCaseStudy.title.vi
 					: session.currentCaseStudy.title.en;
 			badges.push({ label: `Case Study: ${title}`, muted: true });
+		}
+		if (currentSeries) {
+			const title =
+				headerState.showVi && currentSeries.title.vi
+					? currentSeries.title.vi
+					: currentSeries.title.en;
+			badges.push({ label: title, muted: true });
 		}
 		return badges;
 	});
@@ -392,6 +427,11 @@
 			<div class="space-y-5">
 				{#if session.currentCaseStudy}
 					<CaseStudyPanel caseStudy={session.currentCaseStudy} showVi={headerState.showVi} />
+				{/if}
+				{#if session.currentSeries}
+					{#key session.currentSeries.id}
+						<QuestionSeriesPanel series={session.currentSeries} showVi={headerState.showVi} />
+					{/key}
 				{/if}
 
 				<QuestionCard
