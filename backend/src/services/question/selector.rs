@@ -29,6 +29,7 @@ pub(crate) fn filter_and_sort_scoped_questions<'a>(
             scope.matches_meta(
                 &q.topic_id,
                 q.case_study_id.as_deref(),
+                q.series_id.as_deref(),
                 q.question_type,
                 mock_order_map.contains_key(q.id.as_str()),
             )
@@ -116,9 +117,46 @@ mod tests {
             id: id.to_string(),
             topic_id: topic.to_string(),
             case_study_id: None,
+            series_id: None,
             question_type: qt,
             question_index: idx,
         }
+    }
+
+    #[test]
+    fn filters_by_series_scope() {
+        let mut q1 = meta("q1", 1, "t1", QuestionType::SingleChoice);
+        q1.series_id = Some("series-1".to_string());
+        let mut q2 = meta("q2", 2, "t1", QuestionType::SingleChoice);
+        q2.series_id = Some("series-2".to_string());
+        let q3 = meta("q3", 3, "t1", QuestionType::SingleChoice);
+        let all = vec![q1, q2, q3];
+
+        let all_series = filter_and_sort_scoped_questions(
+            &all,
+            &PracticeScope::Series(None),
+            QuestionFilter::All,
+            None,
+            &HashMap::new(),
+            &HashSet::new(),
+        );
+        assert_eq!(
+            all_series.iter().map(|q| q.id.as_str()).collect::<Vec<_>>(),
+            vec!["q1", "q2"]
+        );
+
+        let one_series = filter_and_sort_scoped_questions(
+            &all,
+            &PracticeScope::Series(Some("series-2".to_string())),
+            QuestionFilter::All,
+            None,
+            &HashMap::new(),
+            &HashSet::new(),
+        );
+        assert_eq!(
+            one_series.iter().map(|q| q.id.as_str()).collect::<Vec<_>>(),
+            vec!["q2"]
+        );
     }
 
     #[test]

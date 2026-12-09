@@ -204,6 +204,8 @@ export const resolveScopeQuestions = (
 		if (mode === 'question_type' && scopeId && item.questionType !== scopeId) return false;
 		if (mode === 'case_study' && !scopeId && !item.caseStudyId) return false;
 		if (mode === 'case_study' && scopeId && item.caseStudyId !== scopeId) return false;
+		if (mode === 'series' && !scopeId && !item.seriesId) return false;
+		if (mode === 'series' && scopeId && item.seriesId !== scopeId) return false;
 		if (options.filter === 'wrong') {
 			const rec = answers[item.id];
 			if (!rec || rec.isCorrect) return false;
@@ -294,6 +296,7 @@ export const buildExamDetail = (
 		topics,
 		questionTypes,
 		caseStudies: [],
+		questionSeries: [],
 		mockExams: buildMockExamSets(summary, questions, answers, continueQuestion?.index ?? null)
 	};
 };

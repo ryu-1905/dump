@@ -268,6 +268,7 @@ pub async fn reset_exam_progress(
             scope.matches_meta(
                 &q.topic_id,
                 q.case_study_id.as_deref(),
+                q.series_id.as_deref(),
                 q.question_type,
                 mock_set
                     .as_ref()

@@ -96,6 +96,16 @@ pub struct CaseStudy {
     pub sections: Vec<CaseStudySection>,
 }
 
+/// Shared scenario context attached to Yes/No repeated-scenario series questions.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionSeries {
+    pub id: String,
+    pub title: LocalizedText,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scenario: Option<LocalizedText>,
+}
+
 /// Full question payload returned inside `ExamQuestionPayload`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,6 +114,8 @@ pub struct ExamQuestion {
     pub topic_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub case_study_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series_id: Option<String>,
     pub index: i32,
     pub question_type: QuestionType,
     pub prompt: LocalizedText,
@@ -135,6 +147,8 @@ pub struct ExamQuestionPayload {
     pub question: ExamQuestion,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub case_study: Option<CaseStudy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question_series: Option<QuestionSeries>,
     pub answer: Option<ExamAnswerRecord>,
     pub is_flagged: bool,
     pub nav_items: Vec<QuestionNavItem>,

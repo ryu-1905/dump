@@ -10,7 +10,7 @@ use crate::{
         common::{PracticeScope, PracticeScopeError, QuestionFilter, QuestionFilterError},
         question::{
             CaseStudy, ExamAnswerRecord, ExamQuestion, ExamQuestionPayload, ExamQuestionQuery,
-            FlagQuestionResponse,
+            FlagQuestionResponse, QuestionSeries,
         },
     },
     repositories::{
@@ -113,6 +113,7 @@ pub async fn get_question(
         last_question_id,
         topic_rows,
         case_study_rows,
+        question_series_rows,
         mock_exam_rows,
         mock_question_rows,
         all_meta,
@@ -137,6 +138,11 @@ pub async fn get_question(
         },
         async {
             exam_repo::list_case_studies(pool, exam_id)
+                .await
+                .map_err(QuestionError::from)
+        },
+        async {
+            exam_repo::list_question_series(pool, exam_id)
                 .await
                 .map_err(QuestionError::from)
         },
@@ -209,6 +215,7 @@ pub async fn get_question(
     let selected_idx = selected.question_index;
     let selected_id = selected.id.clone();
     let selected_case_study_id = selected.case_study_id.clone();
+    let selected_series_id = selected.series_id.clone();
 
     let should_update_progress = scope.is_all() && filter == QuestionFilter::All;
     let effective_last_qid = if should_update_progress {
@@ -226,6 +233,7 @@ pub async fn get_question(
         last_question_id: effective_last_qid,
         topic_rows,
         case_study_rows,
+        question_series_rows,
         mock_exam_rows,
         mock_question_rows: &mock_question_rows,
         question_rows: &all_meta,
@@ -237,8 +245,8 @@ pub async fn get_question(
     let answered_count = exam.summary.answered_count;
     let flagged_count = flagged_set.len() as i64;
 
-    // Roundtrip 2: fetch full question detail, optional case study, and optional progress upsert concurrently.
-    let (detail_opt, case_study_opt, ()) = tokio::try_join!(
+    // Roundtrip 2: fetch full question detail, optional case study / series, and optional progress upsert concurrently.
+    let (detail_opt, case_study_opt, question_series_opt, ()) = tokio::try_join!(
         async {
             question_repo::find_detail(pool, &selected_id)
                 .await
@@ -247,6 +255,14 @@ pub async fn get_question(
         async {
             match selected_case_study_id.as_deref() {
                 Some(cs_id) => exam_repo::find_case_study(pool, exam_id, cs_id)
+                    .await
+                    .map_err(QuestionError::from),
+                None => Ok(None),
+            }
+        },
+        async {
+            match selected_series_id.as_deref() {
+                Some(s_id) => exam_repo::find_question_series(pool, exam_id, s_id)
                     .await
                     .map_err(QuestionError::from),
                 None => Ok(None),
@@ -274,6 +290,12 @@ pub async fn get_question(
         sections: cs.sections.0,
     });
 
+    let question_series = question_series_opt.map(|s| QuestionSeries {
+        id: s.id,
+        title: s.title.0,
+        scenario: s.scenario.map(|j| j.0),
+    });
+
     let answer = answer_by_qid
         .get(detail.id.as_str())
         .map(|row| ExamAnswerRecord {
@@ -290,6 +312,7 @@ pub async fn get_question(
         id: detail.id,
         topic_id: detail.topic_id,
         case_study_id: detail.case_study_id,
+        series_id: detail.series_id,
         index: detail.question_index,
         question_type: detail.question_type,
         prompt: detail.prompt.0,
@@ -306,6 +329,7 @@ pub async fn get_question(
         current_index: selected_idx,
         question,
         case_study,
+        question_series,
         answer,
         is_flagged,
         nav_items,

@@ -24,7 +24,8 @@ import type {
 	ExamQuestion,
 	PracticeMode,
 	QuestionFilter,
-	QuestionNavItem
+	QuestionNavItem,
+	QuestionSeries
 } from '#lib/types/exam';
 
 export const AUTO_SUBMIT_STORAGE_KEY = 'dump_auto_submit_on_nav';
@@ -33,6 +34,7 @@ export const createPracticeSession = () => {
 	let exam = $state.raw<ExamDetail | null>(null);
 	let currentQuestion = $state.raw<ExamQuestion | null>(null);
 	let currentCaseStudy = $state.raw<CaseStudy | null>(null);
+	let currentSeries = $state.raw<QuestionSeries | null>(null);
 	let currentAnswer = $state.raw<ExamAnswerRecord | null>(null);
 	let navItems = $state.raw<readonly QuestionNavItem[]>([]);
 	let currentIndex = $state(1);
@@ -75,6 +77,9 @@ export const createPracticeSession = () => {
 			),
 			caseStudies: currentExam.caseStudies.map((cs) =>
 				cs.id === question.caseStudyId ? { ...cs, answeredCount: adjust(cs.answeredCount) } : cs
+			),
+			questionSeries: currentExam.questionSeries.map((s) =>
+				s.id === question.seriesId ? { ...s, answeredCount: adjust(s.answeredCount) } : s
 			),
 			mockExams: currentExam.mockExams.map((me) =>
 				me.id === activeMockId ? { ...me, answeredCount: adjust(me.answeredCount) } : me
@@ -139,6 +144,7 @@ export const createPracticeSession = () => {
 			exam = null;
 			currentQuestion = null;
 			currentCaseStudy = null;
+			currentSeries = null;
 			currentAnswer = null;
 			navItems = [];
 			loadedExamId = id;
@@ -165,6 +171,7 @@ export const createPracticeSession = () => {
 
 			currentQuestion = payload.question;
 			currentCaseStudy = payload.caseStudy ?? null;
+			currentSeries = payload.questionSeries ?? null;
 			currentAnswer = payload.answer;
 			currentIndex = payload.currentIndex;
 			totalInScope = payload.totalInScope;
@@ -181,6 +188,7 @@ export const createPracticeSession = () => {
 			// Clear stale question so recovery UI (e.g., empty wrong/flagged filter) is reachable.
 			currentQuestion = null;
 			currentCaseStudy = null;
+			currentSeries = null;
 			currentAnswer = null;
 			navItems = [];
 			totalInScope = 0;
@@ -332,6 +340,9 @@ export const createPracticeSession = () => {
 		},
 		get currentCaseStudy() {
 			return currentCaseStudy;
+		},
+		get currentSeries() {
+			return currentSeries;
 		},
 		get currentAnswer() {
 			return currentAnswer;

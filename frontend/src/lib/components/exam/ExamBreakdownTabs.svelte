@@ -4,7 +4,7 @@
 	import { QUESTION_TYPE_LABELS } from '#lib/utils/practice-answers';
 	import type { ExamDetail } from '#lib/types/exam';
 
-	type BreakdownTab = 'topics' | 'types' | 'case_studies' | 'mock_exams';
+	type BreakdownTab = 'topics' | 'types' | 'case_studies' | 'series' | 'mock_exams';
 
 	interface BreakdownRow {
 		readonly key: string;
@@ -37,6 +37,16 @@
 		};
 	});
 
+	let seriesSummary = $derived.by(() => {
+		const list = exam.questionSeries;
+		return {
+			total: list.reduce((acc, s) => acc + s.questionCount, 0),
+			answered: list.reduce((acc, s) => acc + (s.answeredCount ?? 0), 0),
+			firstStart: list[0]?.startQuestionIndex ?? 1,
+			continueQ: list.find((s) => s.continueQuestionIndex)?.continueQuestionIndex ?? null
+		};
+	});
+
 	let tabs = $derived<
 		readonly { readonly id: BreakdownTab; readonly label: string; readonly count: number }[]
 	>([
@@ -44,6 +54,9 @@
 		{ id: 'types', label: 'Question Types', count: exam.questionTypes.length },
 		...(exam.caseStudies.length > 0
 			? [{ id: 'case_studies' as const, label: 'Case Studies', count: exam.caseStudies.length }]
+			: []),
+		...(exam.questionSeries.length > 0
+			? [{ id: 'series' as const, label: 'Yes/No Series', count: exam.questionSeries.length }]
 			: []),
 		{ id: 'mock_exams', label: 'Mock Exams', count: exam.mockExams.length }
 	]);
@@ -94,6 +107,20 @@
 						q: cs.continueQuestionIndex ?? cs.startQuestionIndex ?? 1
 					}),
 					isContinue: Boolean(cs.continueQuestionIndex)
+				}));
+			case 'series':
+				return exam.questionSeries.map((s) => ({
+					key: s.id,
+					title: s.title.en,
+					subtitleVi: s.title.vi,
+					meta: `${s.answeredCount ?? 0}/${s.questionCount} answered · ${calcShare(s.questionCount, total)}% of exam`,
+					questionCount: s.questionCount,
+					href: buildPracticeHref(exam.id, {
+						mode: 'series',
+						id: s.id,
+						q: s.continueQuestionIndex ?? s.startQuestionIndex ?? 1
+					}),
+					isContinue: Boolean(s.continueQuestionIndex)
 				}));
 			case 'mock_exams':
 				return exam.mockExams.map((me, i) => ({
@@ -156,6 +183,26 @@
 					{isContinueAny
 						? `Continue All Case Studies (#${caseStudySummary.continueQ})`
 						: `Practice All (${caseStudySummary.total})`}
+				</Button>
+			</div>
+		{:else if activeTab === 'series' && seriesSummary.total > 0}
+			{@const isContinueAny = Boolean(seriesSummary.continueQ)}
+			<div class="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+				<span class="text-text-muted tabular-nums">
+					{seriesSummary.answered}/{seriesSummary.total} answered across {exam.questionSeries
+						.length} series
+				</span>
+				<Button
+					href={buildPracticeHref(exam.id, {
+						mode: 'series',
+						q: seriesSummary.continueQ ?? seriesSummary.firstStart
+					})}
+					variant={isContinueAny ? 'primary' : 'secondary'}
+					size="sm"
+				>
+					{isContinueAny
+						? `Continue All Series (#${seriesSummary.continueQ})`
+						: `Practice All (${seriesSummary.total})`}
 				</Button>
 			</div>
 		{/if}

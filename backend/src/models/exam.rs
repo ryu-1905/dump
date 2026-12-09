@@ -77,6 +77,20 @@ pub struct ExamCaseStudySummary {
     pub continue_question_index: Option<i32>,
 }
 
+/// Repeated-scenario Yes/No series breakdown and progress inside `ExamDetail`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExamQuestionSeriesSummary {
+    pub id: String,
+    pub title: LocalizedText,
+    pub question_count: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answered_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_question_index: Option<i32>,
+    pub continue_question_index: Option<i32>,
+}
+
 /// Mock-exam breakdown and progress inside `ExamDetail`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,6 +117,7 @@ pub struct ExamDetail {
     pub topics: Vec<ExamTopic>,
     pub question_types: Vec<ExamQuestionTypeSummary>,
     pub case_studies: Vec<ExamCaseStudySummary>,
+    pub question_series: Vec<ExamQuestionSeriesSummary>,
     pub mock_exams: Vec<ExamMockExamSummary>,
 }
 

@@ -1,6 +1,6 @@
 # PostgreSQL Database Schema & Migrations
 
-This document describes the PostgreSQL 19 schema, constraints, indexes, and migration/seed workflow for the `dump` application (v3.4 normalized localized schema).
+This document describes the PostgreSQL 19 schema, constraints, indexes, and migration/seed workflow for the `dump` application (v3.7 normalized localized schema).
 
 ## 1. Entity-Relationship Diagram
 
@@ -10,8 +10,11 @@ This document describes the PostgreSQL 19 schema, constraints, indexes, and migr
 erDiagram
     exams ||--o{ topics : has
     exams ||--o{ case_studies : contains
+    exams ||--o{ question_series : contains
     case_studies ||--o{ case_study_images : attaches
+    question_series ||--o{ question_series_images : attaches
     images ||--o{ case_study_images : referenced_by
+    images ||--o{ question_series_images : referenced_by
     questions ||--o{ question_images : attaches
     images ||--o{ question_images : referenced_by
     exams ||--o{ mock_exams : defines
@@ -19,6 +22,7 @@ erDiagram
     questions ||--o{ mock_exam_questions : assigned_to
     topics ||--o{ questions : groups
     case_studies ||--o{ questions : contextualizes
+    question_series ||--o{ questions : groups
     exams ||--o{ client_exam_progress : tracks
     questions ||--o{ client_answers : answered_by
     questions ||--o{ client_question_flags : flagged_by
@@ -58,6 +62,21 @@ erDiagram
         text id PK
         jsonb title
         jsonb sections
+    }
+
+    question_series {
+        text exam_id PK,FK
+        text id PK
+        jsonb title
+        jsonb scenario
+        int sort_order
+    }
+
+    question_series_images {
+        text exam_id PK,FK
+        text series_id PK,FK
+        text image_id PK,FK
+        int sort_order
     }
 
     images {
@@ -103,6 +122,7 @@ erDiagram
         text exam_id FK
         text topic_id FK
         text case_study_id FK
+        text series_id FK
         int question_index
         question_type question_type
         jsonb prompt
@@ -162,6 +182,9 @@ exams (id PK)
  ├──< case_studies (PK: exam_id, id | FK: exam_id -> exams.id)
  │     ├──< questions (FK: (exam_id, case_study_id) -> case_studies, ON DELETE SET NULL (case_study_id))
  │     └──< case_study_images (FK -> case_studies, FK -> images ON DELETE RESTRICT)
+ ├──< question_series (PK: exam_id, id | FK: exam_id -> exams.id)
+ │     ├──< questions (FK: (exam_id, series_id) -> question_series, ON DELETE SET NULL (series_id))
+ │     └──< question_series_images (FK -> question_series, FK -> images ON DELETE RESTRICT)
  ├──< mock_exams (PK: exam_id, id | FK: exam_id -> exams.id)
  │     └──< mock_exam_questions (FK -> mock_exams, FK -> questions)
  └──< client_exam_progress (PK: client_id, exam_id | FK -> clients.id, exams.id, (exam_id, last_question_id) -> questions ON DELETE SET NULL (last_question_id))
@@ -198,6 +221,7 @@ clients (id PK)
   ```
 - **Localized JSONB Objects (`{ "en": ..., "vi"?: ... }`):** Bilingual fields (`exams.description`, `topics.name`, `case_studies.title`, `mock_exams.title`, `questions.prompt`, `questions.explanation`, `questions.keywords`, plus nested `sections` and `spec` labels/texts) are stored as single `JSONB` objects with a required `"en"` key and optional `"vi"` key.
 - **Normalized `case_studies` Table:** Stores shared scenario context (`sections` JSONB array `[{ id, title: { en, vi? }, content: { en, vi? } }]`) once per case study so multi-question scenarios render in a Microsoft-style tabbed split pane without duplicating content.
+- **Normalized `question_series` Table:** Groups Microsoft-style Yes/No Repeated Scenario questions (`series_id` on `questions`, mutually exclusive with `case_study_id` via `CHECK (case_study_id IS NULL OR series_id IS NULL)`) with bilingual `title`, shared `scenario` JSONB (`{ "en", "vi"? }`), `question_series_images` join table, and `sort_order`, while keeping `question_type = 'single_choice'` and trimming each question's `prompt` to its unique `Solution:` section.
 - **Normalized `images` Table & Join Tables (`question_images`, `case_study_images`):** Stores image bytes (`data BYTEA`, `STORAGE EXTERNAL`), generated `sha256` hash (`GENERATED ALWAYS ... STORED`), `mime_type`, and `alt` directly in PostgreSQL and serves bytes via `GET /image/{id}` with strong `ETag` (`304 Not Modified` skips reading `data`). `question_images.image_id` and `case_study_images.image_id` use `ON DELETE RESTRICT` so PostgreSQL blocks deleting an image while any question or case study still references it, and lets admins query which inline `<img src="/image/<id>" ... />` tags need updating before deleting.
 - **Polymorphic Array `questions.answer_key` and `client_answers.submitted_answer`:**
   - `single_choice`: `spec = { "options": [{ "id", "label", "text": { "en", "vi"? } }] }`, `answer_key = ["b"]` (1 element, `max_points = 1`), `submitted_answer = ["b"]`.
@@ -220,6 +244,9 @@ clients (id PK)
 | `topics` | `idx_topics_exam_sort (exam_id, sort_order)` | Ordered topic listing per exam |
 | `questions` | `idx_questions_exam_topic_index (exam_id, topic_id, question_index)` | Topic-scoped question lookup & navigator |
 | `questions` | `idx_questions_case_study (exam_id, case_study_id) WHERE case_study_id IS NOT NULL` | **Partial Index:** Fast filtering of case study questions |
+| `question_series` | `idx_question_series_exam_order (exam_id, sort_order, id)` | Ordered Yes/No series listing per exam |
+| `question_series_images` | `idx_question_series_images_image_id (image_id)` | Fast `ON DELETE RESTRICT` checks & reverse lookup of series using an image |
+| `questions` | `idx_questions_series (exam_id, series_id) WHERE series_id IS NOT NULL` | **Partial Index:** Fast filtering of Yes/No series questions |
 | `questions` | `UNIQUE (exam_id, question_index)` | Fast `q` lookup and unique numbering per exam |
 | `questions` | `UNIQUE (exam_id, id)` | Target for `mock_exam_questions` & `client_exam_progress` composite FKs |
 | `mock_exams` | `idx_mock_exams_exam_order (exam_id, sort_order, id)` | Ordered mock exam listing per exam |

@@ -21,6 +21,7 @@ pub struct QuestionMetaRow {
     pub id: String,
     pub topic_id: String,
     pub case_study_id: Option<String>,
+    pub series_id: Option<String>,
     pub question_type: QuestionType,
     pub question_index: i32,
 }
@@ -31,6 +32,7 @@ pub struct QuestionDetailRow {
     pub id: String,
     pub topic_id: String,
     pub case_study_id: Option<String>,
+    pub series_id: Option<String>,
     pub question_index: i32,
     pub question_type: QuestionType,
     pub prompt: Json<LocalizedText>,
@@ -56,7 +58,7 @@ pub async fn list_question_meta(
     exam_id: &str,
 ) -> Result<Vec<QuestionMetaRow>, QuestionRepoError> {
     const LIST_QUESTION_META_SQL: &str = r#"
-SELECT id, topic_id, case_study_id, question_type, question_index
+SELECT id, topic_id, case_study_id, series_id, question_type, question_index
 FROM questions
 WHERE exam_id = $1
 ORDER BY question_index ASC
@@ -81,6 +83,7 @@ SELECT
     id,
     topic_id,
     case_study_id,
+    series_id,
     question_index,
     question_type,
     prompt,

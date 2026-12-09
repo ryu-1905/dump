@@ -91,7 +91,9 @@ SERIES_PREAMBLE_RE = re.compile(
 )
 
 
-def detect_series_key(prompt: str) -> str | None:
+def detect_series_key(prompt: str | dict[str, Any] | None) -> str | None:
+    if isinstance(prompt, dict):
+        prompt = prompt.get("en", "")
     match = SERIES_PREAMBLE_RE.match(prompt or "")
     if not match:
         return None
@@ -129,7 +131,7 @@ def fetch_exam_data(psql_path: str, exam_id: str) -> tuple[dict[str, Any], list[
 
     q_sql = (
         f"SELECT COALESCE(json_agg(t ORDER BY t.question_index), '[]'::json) FROM ("
-        f"SELECT id, topic_id, case_study_id, question_index, question_type::text AS question_type, max_points, prompt "
+        f"SELECT id, topic_id, case_study_id, series_id, question_index, question_type::text AS question_type, max_points, prompt "
         f"FROM questions WHERE exam_id = {eid}"
         f") t;"
     )
@@ -189,7 +191,7 @@ def split_mock_exams(
         if q["case_study_id"]:
             cs_groups[q["case_study_id"]].append(q)
         else:
-            skey = detect_series_key(q.get("prompt", ""))
+            skey = q.get("series_id") or detect_series_key(q.get("prompt", ""))
             if skey:
                 series_groups[skey].append(q)
             else:
