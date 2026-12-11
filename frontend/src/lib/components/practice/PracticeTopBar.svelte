@@ -19,7 +19,6 @@
 		canResetQuestion: boolean;
 		resetQuestionLabel: string;
 		resettingExam: boolean;
-		resetScopeLabel: string;
 		showNavigator: boolean;
 		submitting: boolean;
 		ontoggletimer: () => void;
@@ -46,7 +45,6 @@
 		canResetQuestion,
 		resetQuestionLabel,
 		resettingExam,
-		resetScopeLabel,
 		showNavigator,
 		submitting,
 		ontoggletimer,
@@ -143,7 +141,7 @@
 
 			{#if answeredCount > 0}
 				<Button variant="danger" size="sm" disabled={resettingExam} onclick={onresetexam}>
-					{resettingExam ? 'Resetting...' : resetScopeLabel}
+					{resettingExam ? 'Resetting...' : 'Reset progress'}
 				</Button>
 			{/if}
 

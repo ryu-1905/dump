@@ -342,9 +342,6 @@
 	});
 
 	let isScoped = $derived(modeParam !== 'all');
-	let resetScopeLabel = $derived(
-		activeMockExam || modeParam === 'all' ? 'Reset exam' : 'Reset section'
-	);
 	let resetQuestionLabel = $derived(activeMockExam ? 'Reset answer' : 'Reset question');
 </script>
 
@@ -381,7 +378,6 @@
 			{canResetQuestion}
 			{resetQuestionLabel}
 			resettingExam={session.resettingExam}
-			{resetScopeLabel}
 			{showNavigator}
 			submitting={session.submitting}
 			ontoggletimer={session.timer.toggleEnabled}
@@ -507,9 +503,9 @@
 
 {#if showResetConfirm}
 	<ConfirmModal
-		title={`${resetScopeLabel}?`}
+		title="Reset progress?"
 		message="This clears submitted answers in this scope. Your review flags will be preserved."
-		confirmLabel={resetScopeLabel}
+		confirmLabel="Reset progress"
 		busy={session.resettingExam}
 		error={resetConfirmError}
 		oncancel={() => {
